@@ -1,0 +1,87 @@
+using System;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Runtime.Serialization;
+using System.Runtime.Serialization.Json;
+using System.Runtime.InteropServices;
+using System.Text;
+
+[assembly: DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory | DllImportSearchPath.System32)]
+namespace Still
+{
+    [DataContract] internal class NativeLine
+    {
+        [DataMember] public string text { get; set; }
+        [DataMember] public string color { get; set; }
+        [DataMember] public int size { get; set; }
+        [DataMember] public bool bold { get; set; }
+    }
+    [DataContract] internal class NativeLayout
+    {
+        [DataMember] public string background { get; set; }
+        [DataMember] public int radius { get; set; }
+        [DataMember] public NativeLine[] lines { get; set; }
+    }
+
+    internal static class Engine
+    {
+        internal const string Library = "still_engine.dll";
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        static extern int still_call(int op, byte[] input, UIntPtr length, long local, int offset,
+            out IntPtr output, out UIntPtr size);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        static extern void still_free(IntPtr data, UIntPtr size);
+        static readonly Encoding Utf8 = new UTF8Encoding(false,true);
+        static byte[] Call(int op, byte[] input, DateTime now = default(DateTime))
+        {
+            IntPtr output;
+            UIntPtr size;
+            long seconds = now.Ticks / TimeSpan.TicksPerSecond - 62135596800L;
+            int offset = op == 1 ? (int)TimeZoneInfo.Local.GetUtcOffset(now).TotalMinutes : 0;
+            int result = still_call(op,input,(UIntPtr)input.Length,seconds,offset,out output,out size);
+            if (result < 0) throw new InvalidDataException("Input exceeds size limit.");
+            try
+            {
+                byte[] data = new byte[checked((int)size.ToUInt64())];
+                Marshal.Copy(output,data,0,data.Length);
+                if (result != 0) throw new InvalidDataException(Utf8.GetString(data));
+                return data;
+            }
+            finally { still_free(output,size); }
+        }
+
+        internal static string Expand(string text, DateTime now)
+        {
+            return Utf8.GetString(Call(1,Utf8.GetBytes(text),now));
+        }
+        internal static string[] Tokens() { return Utf8.GetString(Call(2,new byte[0])).Split(' '); }
+        internal static int Period(string source) { return BitConverter.ToInt32(Call(3,Utf8.GetBytes(source)),0); }
+        internal static NativeLayout Layout(string input)
+        {
+            return FromNative<NativeLayout>(Call(4,Utf8.GetBytes(input)));
+        }
+        internal static string Photo(byte[] bytes) { return Utf8.GetString(Call(5,bytes)); }
+        internal static Bitmap Decode(string data)
+        {
+            byte[] image = Call(6,Utf8.GetBytes(data));
+            int width = BitConverter.ToInt32(image,0), height = BitConverter.ToInt32(image,4);
+            if (width < 1 || width > 960 || height < 1 || height > 960 || image.Length != 8 + width*height*4)
+                throw new InvalidDataException("Invalid image dimensions.");
+            var frame = new Bitmap(width,height,PixelFormat.Format32bppPArgb);
+            var bits = frame.LockBits(new Rectangle(Point.Empty,frame.Size), ImageLockMode.WriteOnly,frame.PixelFormat);
+            try { Marshal.Copy(image,8,bits.Scan0,image.Length-8); }
+            finally { frame.UnlockBits(bits); }
+            return frame;
+        }
+
+        // Only canonical, schema-checked JSON produced by Rust reaches the managed serializer.
+        static T FromNative<T>(byte[] json)
+        {
+            using (var stream = new MemoryStream(json))
+                return (T)new DataContractJsonSerializer(typeof(T)).ReadObject(stream);
+        }
+        internal static Widget Package(byte[] data) { return FromNative<Widget>(Call(7,data)); }
+        internal static Workspace Workspace(byte[] data) { return FromNative<Workspace>(Call(8,data)); }
+    }
+}

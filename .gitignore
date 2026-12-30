@@ -1,0 +1,13 @@
+/bin/
+/packages/
+/engine/target/
+*.user
+.vs/
+/Still-Setup.msi
+/Still-Setup.exe
+/SHA256SUMS.txt
+/dist/
+.env
+*.pfx
+*.p12
+*.log

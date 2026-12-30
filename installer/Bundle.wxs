@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi"
+     xmlns:bal="http://schemas.microsoft.com/wix/BalExtension">
+  <Bundle Name="Still Widget Manager" Manufacturer="Still Widgets" Version="0.4.0.0"
+          UpgradeCode="01A2C784-ACA3-70EB-81EB-B5DCAE255316" Compressed="yes"
+          IconSourceFile="installer\Still.ico" AboutUrl="https://github.com/harshtiwari47/winwid">
+    <BootstrapperApplicationRef Id="WixStandardBootstrapperApplication.HyperlinkLicense">
+      <bal:WixStandardBootstrapperApplication LicenseUrl="" SuppressOptionsUI="yes"
+          LogoFile="installer\Logo.png" LaunchTarget="[LocalAppDataFolder]Still Widgets\Still.exe"/>
+    </BootstrapperApplicationRef>
+    <Chain>
+      <MsiPackage Id="StillManager" SourceFile="Still-Setup.msi" Compressed="yes" Vital="yes"/>
+    </Chain>
+  </Bundle>
+</Wix>
