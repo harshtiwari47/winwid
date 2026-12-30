@@ -23,9 +23,9 @@ fn dispatch(op: u32, data: &[u8], local: i64, offset: i32) -> EngineResult<Vec<u
 }
 
 // The host pins input for this call. One returned boxed slice must be released with
-// still_free and the unchanged length. No user-controlled pointers cross this ABI.
+// winwid_free and the unchanged length. No user-controlled pointers cross this ABI.
 #[unsafe(no_mangle)]
-unsafe extern "C" fn still_call(
+unsafe extern "C" fn winwid_call(
     op: u32,
     ptr: *const u8,
     len: usize,
@@ -55,7 +55,7 @@ unsafe extern "C" fn still_call(
     status
 }
 #[unsafe(no_mangle)]
-unsafe extern "C" fn still_free(data: *mut u8, len: usize) {
+unsafe extern "C" fn winwid_free(data: *mut u8, len: usize) {
     if !data.is_null() {
         drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(data, len)) });
     }

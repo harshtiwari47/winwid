@@ -3,12 +3,12 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 
-namespace Still
+namespace WinWid
 {
     internal static class Ui
     {
-        internal static readonly Color Canvas = Faces.Hex("F8F8F6"), Ink = Faces.Hex("212222"),
-            Muted = Faces.Hex("676968"), Border = Faces.Hex("E2E3DF"), Orange = Faces.Hex("DC5629");
+        internal static readonly Color Canvas = Faces.Hex("F7F8FA"), Ink = Faces.Hex("19212F"),
+            Muted = Faces.Hex("596578"), Border = Faces.Hex("DCE1E8"), Orange = Faces.Hex("DE5627");
 
         internal static Font Font(int px, bool strong = false)
         {
@@ -33,13 +33,14 @@ namespace Still
 
         internal static void Alert(Exception e)
         {
-            MessageBox.Show(e.Message, "Still", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(e.Message, "WinWid", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 
     internal class ActionButton : Button
     {
         internal bool Filled, Tab, Selected;
+        internal string Badge;
         bool over, pressed;
         internal ActionButton()
         {
@@ -59,6 +60,18 @@ namespace Still
             g.Clear(Parent.BackColor);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             Color ink = Filled ? Color.White : Ui.Ink;
+            if (Badge!=null)
+            {
+                if (Selected || over) Faces.Box(g,Selected?Faces.Hex("FDECE3"):Ui.Canvas,0,0,Width,Height,10);
+                Color accent=Selected?Faces.Hex("A6340D"):Ui.Muted;
+                Faces.Box(g,Selected?Ui.Orange:Faces.Hex("B6BFCB"),11,Height/2-4,8,8,4);
+                TextRenderer.DrawText(g,Text,Font,new Rectangle(25,0,Width-58,Height),Selected?accent:Ui.Ink,
+                    TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine);
+                TextRenderer.DrawText(g,Badge,Font,new Rectangle(Width-34,0,28,Height),accent,
+                    TextFormatFlags.VerticalCenter|TextFormatFlags.HorizontalCenter);
+                if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g, Rectangle.Inflate(ClientRectangle,-4,-4));
+                return;
+            }
             if (Tab)
             {
                 if (!Selected && !over) ink = Ui.Muted;

@@ -2,196 +2,179 @@ using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Globalization;
-using System.Runtime.CompilerServices;
 
-namespace Still
+namespace WinWid
 {
     internal static partial class Faces
     {
-        static Color Backdrop(string kind)
+        sealed partial class Painter
         {
-            switch(kind)
-            {
-                case "calendar": return Color.White;
-                case "year": return Hex("153F36");
-                case "countdown": return Hex("242146");
-                case "memory": return Hex("24252A");
-                case "day": return Hex("FFE3C2");
-                case "week": return Hex("FAFCF6");
-                case "world": return Hex("183953");
-                default: return Hex("EFE8DC");
-            }
-        }
+            static readonly CultureInfo English=CultureInfo.InvariantCulture;
 
-        static void FlexiblePaper(Graphics g, Widget w, DateTime now, Size size)
-        {
-            int width = size.Width, height = size.Height;
-            bool note = w.Kind=="note";
-            float scale = Math.Min(width/360f,height/180f);
-            var ink = w.Theme == 5 ? Color.White : Ink;
-            Box(g,Papers[w.Theme],1,1,width-2,height-2,note ? 7 : Math.Min(22,height/7f));
-            int margin = Math.Max(8,(int)(18*scale));
-            if (note)
+            void Mountains(Color back, Color front,float start)
             {
-                int line = (int)(41*scale);
-                Paragraph(g,w.Name,new Rectangle(margin,margin/2,width-2*margin,line),"Segoe UI Semibold",20*scale,ink,false);
-                int y = margin/2 + line;
-                using (var pen = new Pen(Color.FromArgb(55,ink))) g.DrawLine(pen,margin,y,width-margin,y);
-                Paragraph(g,w.Content,new Rectangle(margin,y+5,width-2*margin,height-y-9),"Segoe Print",19*scale,ink,false);
+                float x=W*start, span=W-x, rise=tall?.32f:.57f;
+                using(var b=new SolidBrush(back))
+                    g.FillPolygon(b,new[]{ new PointF(x,H), new PointF(x+.42f*span,H*(1-rise*.8f)),
+                        new PointF(x+.58f*span,H*(1-rise*.62f)),new PointF(x+.84f*span,H*(1-rise)),
+                        new PointF(W,H*(1-rise*.80f)),new PointF(W,H)});
+                using(var b=new SolidBrush(front))
+                    g.FillPolygon(b,new[]{new PointF(x+.11f*span,H),new PointF(x+.51f*span,H*(1-rise*.55f)),
+                        new PointF(x+.80f*span,H*(1-rise*.37f)),new PointF(W,H*(1-rise*.74f)),new PointF(W,H)});
             }
-            else
-            {
-                string value=w.Expand(now);
-                float fontSize = (value.Length<16 ? 37 : value.Length<44 ? 27 : 20) * scale;
-                Paragraph(g,value,new Rectangle(margin,margin/2,width-margin*2,height-margin),"Georgia",fontSize,ink,true);
-            }
-        }
 
-        static void Markup(Graphics g, Widget w, Size s, DateTime now)
-        {
-            NativeLayout layout;
-            try { layout = w.Template; }
-            catch (System.IO.InvalidDataException)
+            void Countdown()
             {
-                Box(g,Ink,1,1,s.Width-2,s.Height-2,14);
-                Paragraph(g,"Check your template",new Rectangle(0,0,s.Width,s.Height),"Segoe UI",15,Color.White,true);
-                return;
+                int days=(w.Deadline-now.Date).Days;
+                float d=shortSide*(tall?.41f:.48f);
+                using(var b=new SolidBrush(Hex("FFB892")))
+                    g.FillEllipse(b,W*(tall?.61f:.76f)-d/2,H*(tall?.76f:.52f)-d/2,d,d);
+                Mountains(Hex("8470CE"),Hex("514395"),tall?0:.31f);
+                string caption=days==0?"Today":(Math.Abs(days)==1?"day":"days")+(days<0?" ago":" left");
+                Label(w.Name,.075f,.07f,.85f,tall?.13f:.20f,Color.White,"Segoe UI Semibold",true);
+                Label(Math.Abs(days).ToString(),.07f,tall?.21f:.26f,tall?.84f:.49f,tall?.23f:.46f,Color.White,"Segoe UI Semibold",true,false,.76f);
+                Label(caption,.078f,tall?.45f:.72f,tall?.85f:.34f,tall?.11f:.19f,Hex("E1D9FF"),"Segoe UI",true);
             }
-            int total = 0;
-            foreach (var row in layout.lines) total += row.size+9;
-            float scale = Math.Min(s.Width/360f,s.Height/(float)Math.Max(180,total+20));
-            float radius = Math.Max(1,layout.radius*scale);
-            Box(g,ColorTranslator.FromHtml(layout.background),1,1,s.Width-2,s.Height-2,radius);
-            float y = (s.Height-total*scale)/2;
-            foreach (var line in layout.lines)
-            {
-                int h = Math.Max(1,(int)Math.Ceiling((line.size+9)*scale));
-                Paragraph(g,Engine.Expand(line.text,now),new Rectangle(8,(int)y,s.Width-16,h),
-                    line.bold ? "Segoe UI Semibold" : "Segoe UI",line.size*scale,
-                    ColorTranslator.FromHtml(line.color),true);
-                y += h;
-            }
-        }
 
-        static readonly ConditionalWeakTable<string,Bitmap> Images = new ConditionalWeakTable<string,Bitmap>();
-        static void Photo(Graphics g, Widget w, Size s, float radius)
-        {
-            using (var path = ClockFace.Rounded(new Rectangle(1,1,s.Width-2,s.Height-2),radius))
+            void Clock()
             {
-                g.SetClip(path);
-                if (string.IsNullOrEmpty(w.Content))
-                {
-                    g.ScaleTransform(s.Width/360f,s.Height/240f);
-                    g.FillRectangle(Brushes.PeachPuff,0,0,360,240);
-                    g.FillEllipse(Brushes.Coral,232,38,70,70);
-                    using (var far = new SolidBrush(Hex("63918A")))
-                        g.FillPolygon(far,new[]{new Point(0,136),new Point(101,60),new Point(221,169),new Point(307,103),new Point(360,139),new Point(360,240),new Point(0,240)});
-                    using (var near = new SolidBrush(Hex("205651")))
-                        g.FillPolygon(near,new[]{new Point(0,139),new Point(128,181),new Point(360,120),new Point(360,240),new Point(0,240)});
-                    Line(g,"Choose a photo",18,Color.White,180,204,true);
+                Label(now.ToString("dddd",English),.07f,.08f,tall?.86f:.42f,tall?.14f:.18f,Color.White,"Segoe UI Semibold",!tall);
+                Label(now.ToString("d MMM yyyy",English),tall?.07f:.53f,tall?.76f:.08f,tall?.86f:.42f,tall?.14f:.18f,Hex("CCD1DC"),"Segoe UI");
+                Label(now.ToString("HH:mm",English),.045f,tall?.24f:.257f,tall?.91f:.705f,tall?.30f:.67f,Color.White,"Segoe UI Semilight",false,false,.81f);
+                Label(now.ToString("ss",English),tall?.1f:.76f,tall?.55f:.54f,tall?.8f:.19f,tall?.16f:.31f,Hex("FFA977"));
+            }
+
+            void Calendar()
+            {
+                float start=tall?.06f:.39f, col=(.95f-start)/7, top=tall?.32f:.07f;
+                int offset=((int)new DateTime(now.Year,now.Month,1).DayOfWeek+6)%7;
+                int days=DateTime.DaysInMonth(now.Year,now.Month);
+                float row=(.93f-top)/(1+(days+offset+6)/7);
+                Label(now.ToString("MMMM",English),.04f,tall?.045f:.08f,tall?.47f:.31f,tall?.12f:.19f,Coral);
+                Label(now.Day.ToString(),tall?.54f:.04f,tall?.04f:.27f,tall?.38f:.31f,tall?.23f:.42f,Ink,"Segoe UI Semibold",false,false,.76f);
+                Label(now.ToString("dddd",English),.04f,tall?.16f:.70f,tall?.47f:.31f,tall?.10f:.18f,Ink,"Segoe UI");
+                for(int i=0;i<7;i++) Label("MTWTFSS"[i].ToString(),start+i*col,top,col,row,Color.Gray);
+                for(int i=0;i<days;i++){
+                    int index=offset+i;
+                    float x=start+(index%7)*col, y=top+(1+index/7)*row;
+                    bool today=now.Day==i+1;
+                    if(today) {
+                        float d=Math.Min(col*W,row*H);
+                        Box(g,Coral,(x+col/2)*W-d/2,(y+row/2)*H-d/2,d,d,d/2);
+                    }
+                    Label((i+1).ToString(),x,y,col,row,today?Color.White:Ink,fixedColor:today);
                 }
-                else
-                {
-                    var image = Images.GetValue(w.Content, Engine.Decode);
-                    float x = s.Width/(float)image.Width, y = s.Height/(float)image.Height;
-                    float scale = w.Theme==1 ? Math.Min(x,y) : Math.Max(x,y);
-                    float width = image.Width*scale, height = image.Height*scale;
-                    if (w.Theme==1) g.FillRectangle(Brushes.Black,0,0,s.Width,s.Height);
-                    g.DrawImage(image,(s.Width-width)/2,(s.Height-height)/2,width,height);
+            }
+
+            void Week()
+            {
+                int index=((int)now.DayOfWeek+6)%7;
+                Label(now.ToString("MMMM yyyy",English),.06f,.075f,.58f,.22f,Ink,"Segoe UI Semibold",true);
+                Label(Engine.Expand("Week {week}",now),.67f,.09f,.27f,.18f,Color.SeaGreen);
+                float col=.90f/7;
+                for(int i=0;i<7;i++) {
+                    float x=.05f+i*col;
+                    bool active=i==index;
+                    if(active) Box(g,Hex("245F49"),(x+.006f)*W,.34f*H,(col-.012f)*W,.54f*H,shortSide*.11f);
+                    Color c=active?Color.White:Ink;
+                    Label("MTWTFSS"[i].ToString(),x,.39f,col,.18f,c,fixedColor:active);
+                    Label(now.AddDays(i-index).Day.ToString(),x,.58f,col,.23f,c,fixedColor:active);
                 }
-                g.ResetTransform();
-                g.ResetClip();
             }
-        }
 
-        static void Analog(Graphics g, Size s, DateTime now)
-        {
-            float d = Math.Min(s.Width,s.Height)-4;
-            g.TranslateTransform(s.Width/2f,s.Height/2f);
-            g.ScaleTransform(d/200,d/200);
-            using (var face = new SolidBrush(Hex("FFF9EA"))) g.FillEllipse(face,-100,-100,200,200);
-            for (int i=0; i<60; i++)
+            void Meter()
             {
-                using (var pen = new Pen(i%5==0 ? Ink : Color.Tan,i%5==0 ? 3 : 1))
-                    g.DrawLine(pen,0,-93,0,i%5==0 ? -82 : -88);
-                g.RotateTransform(6);
+                bool cpu=w.Kind=="cpu", power=w.Kind=="battery";
+                string value=Engine.Expand(cpu?"{cpu}":power?"{battery}":"{ram}",now);
+                string detail=Engine.Expand(cpu?"Up {uptime}":power?"{power}":"{ramUsed} / {ramTotal}",now);
+                Color accent=Hex(cpu?"84DAFF":power?"F9DF8E":"9CEAAA");
+                Label(cpu?"CPU USAGE":power?"BATTERY":"MEMORY",.075f,.09f,.85f,.17f,accent,"Segoe UI Semibold",true);
+                Label(value,.07f,.26f,tall?.86f:.39f,tall?.25f:.35f,Color.White,"Segoe UI Semibold",true,false,.74f);
+                Label(detail,tall?.075f:.47f,tall?.53f:.36f,tall?.85f:.46f,.17f,Color.White,"Segoe UI",tall);
+                int percent;
+                bool available=int.TryParse(value.TrimEnd('%'),out percent);
+                int bars=Math.Max(12,Math.Min(72,w.Width/11));
+                float step=.86f*W/bars;
+                for(int i=0;i<bars;i++)
+                    Box(g,available && i*100<percent*bars ? accent : Color.FromArgb(45,Color.White),
+                        W*.07f+i*step,H*(tall?.75f:.675f),step*.68f,H*(tall?.13f:.195f),step*.34f);
             }
-            foreach (int number in new[]{3,6,9,12})
+
+            void World()
             {
-                double a = number*Math.PI/6;
-                Line(g,number.ToString(),17,Ink,(float)Math.Sin(a)*67,-(float)Math.Cos(a)*67,true);
+                for(int i=0;i<2;i++) {
+                    DateTime t=TimeZoneInfo.ConvertTime(now,TimeZoneInfo.FindSystemTimeZoneById(i==0?"GMT Standard Time":"Tokyo Standard Time"));
+                    float x=tall?.07f:.04f+.5f*i,y=tall?.5f*i:0,b=tall?.86f:.42f,a=tall?.5f:1;
+                    var c=i==0?Color.White:Hex("FFE2A9");
+                    Label(i==0?"London":"Tokyo",x,y+.1f*a,b,.19f*a,c);
+                    Label(t.ToString("HH:mm",English),x,y+.30f*a,b,.36f*a,c);
+                    Label(t.ToString("ddd, d MMM",English),x,y+.68f*a,b,.17f*a,c,"Segoe UI");
+                }
+                if(tall) g.DrawLine(Pens.SlateGray,.15f*W,H/2,.85f*W,H/2);
+                else g.DrawLine(Pens.SlateGray,W/2,.15f*H,W/2,.85f*H);
             }
-            Hand(g,now.Hour*30 + now.Minute/2f,43,7,Ink);
-            Hand(g,now.Minute*6+now.Second/10f,74,4,Ink);
-            Hand(g,now.Second*6,85,1.8f,Coral);
-            g.FillEllipse(Brushes.Coral,-5,-5,10,10);
-            g.ResetTransform();
-        }
 
-        static void Hand(Graphics g, float angle, int length, float thickness, Color color)
-        {
-            var saved=g.Save();
-            g.RotateTransform(angle);
-            using (var p=new Pen(color,thickness) { StartCap=LineCap.Round,EndCap=LineCap.Round })
-                g.DrawLine(p,0,9,0,-length);
-            g.Restore(saved);
-        }
-
-        static void Day(Graphics g,DateTime now)
-        {
-            float fraction=(float)now.TimeOfDay.TotalDays;
-            using(var rail=new Pen(Hex("F5BA8C"),7))
-            using(var progress=new Pen(Hex("DA5827"),7))
+            void Year()
             {
-                g.DrawArc(rail,44,44,272,231,180,180);
-                g.DrawArc(progress,44,44,272,231,180,180*fraction);
+                int days=DateTime.IsLeapYear(now.Year)?366:365;
+                float p=(now.DayOfYear-1f)/days;
+                Color mint=Hex("E1FFB5");
+                float cx=tall?.5f:.26f,cy=tall?.31f:.5f,r=.38f*Math.Min(tall?W:.5f*W,tall?.53f*H:H);
+                using(var on=new Pen(mint,r*.05f))
+                using(var off=new Pen(Hex("467065"),r*.05f))
+                    for(int i=0;i<60;i++) {
+                        float x=(float)Math.Sin(Math.PI*i/30)*r,y=-(float)Math.Cos(Math.PI*i/30)*r;
+                        g.DrawLine(i<60*p?on:off,cx*W+x*.77f,cy*H+y*.77f,cx*W+x,cy*H+y);
+                    }
+                Label((int)(100*p)+"%",cx-r*.67f/W,cy-r*.42f/H,1.34f*r/W,.84f*r/H,mint);
+                Label(now.Year.ToString(),tall?.05f:.50f,tall?.57f:.19f,tall?.9f:.44f,tall?.18f:.38f,Color.White);
+                Label("Day "+now.DayOfYear+" of "+days,tall?.05f:.50f,tall?.76f:.58f,tall?.9f:.44f,tall?.12f:.20f,mint,"Segoe UI");
             }
-            float a = (float)(Math.PI*fraction);
-            g.FillEllipse(Brushes.OrangeRed,134*(float)-Math.Cos(a)+168,147-115*(float)Math.Sin(a),24,24);
-            Line(g,Engine.Expand("{dayProgress}",now),39,Ink,180,108,true);
-            Line(g,"of today",16,Ink,180,141,true);
-        }
 
-        static void Memory(Graphics g,DateTime now)
-        {
-            string used = Engine.Expand("{ram}",now);
-            int percent;
-            int.TryParse(used.TrimEnd('%'),out percent);
-            Line(g,"MEMORY",16,Hex("A1E0B1"),25,31);
-            Line(g,used,44,Color.White,22,76);
-            Line(g,Engine.Expand("{ramUsed} / {ramTotal}",now),16,Color.White,158,85);
-            for(int i=0;i<31;i++) Box(g,i*100<percent*31 ? Hex("9CEAAA") : Hex("515659"),25+i*10,119,6,34,3);
-        }
-
-        static void Week(Graphics g,DateTime now)
-        {
-            int index = ((int)now.DayOfWeek+6)%7;
-            Line(g,now.ToString("MMMM yyyy",CultureInfo.InvariantCulture),22,Ink,23,34);
-            Line(g,Engine.Expand("Week {week}",now),15,Color.SeaGreen,268,35);
-            for(int i=0;i<7;i++)
+            void Day()
             {
-                int x=42+i*46;
-                if (i==index) Box(g,Hex("245F49"),x-20,62,40,96,19);
-                var c=i==index ? Color.White : Ink;
-                Line(g,"MTWTFSS"[i].ToString(),14,c,x,87,true);
-                Line(g,now.AddDays(i-index).Day.ToString(),21,c,x,127,true);
+                float p=(float)now.TimeOfDay.TotalDays,rx=.39f*W,ry=.69f*H;
+                float x=W/2,y=.855f*H;
+                using(var rail=new Pen(Hex("F5BA8C"),shortSide*.041f))
+                using(var progress=new Pen(Hex("DA5827"),shortSide*.041f)){
+                    g.DrawArc(rail,x-rx,y-ry,2*rx,2*ry,180,180);
+                    if(p>0) g.DrawArc(progress,x-rx,y-ry,2*rx,2*ry,180,180*p);
+                }
+                double a=Math.Atan2(rx*Math.Sin(Math.PI*p),ry*Math.Cos(Math.PI*p));
+                float d=shortSide*.11f;
+                g.FillEllipse(Brushes.OrangeRed,x-rx*(float)Math.Cos(a)-d/2,y-ry*(float)Math.Sin(a)-d/2,d,d);
+                Label(Engine.Expand("{dayProgress}",now),.23f,.40f,.54f,.29f,Ink);
+                Label("of today",.25f,.69f,.5f,.17f,Ink,"Segoe UI");
             }
-        }
 
-        static void World(Graphics g,DateTime now)
-        {
-            int i=0;
-            foreach(string zone in new[]{"GMT Standard Time","Tokyo Standard Time"})
+            void Analog()
             {
-                var t=TimeZoneInfo.ConvertTime(now,TimeZoneInfo.FindSystemTimeZoneById(zone));
-                int x=92+176*i;
-                var color=i==0 ? Color.White : Hex("FFE2A9");
-                Line(g,i==0?"London":"Tokyo",18,color,x,40,true);
-                Line(g,t.ToString("HH:mm",CultureInfo.InvariantCulture),44,color,x,87,true);
-                Line(g,t.ToString("ddd, d MMM",CultureInfo.InvariantCulture),15,color,x,137,true);
-                i++;
+                float radius=shortSide*.45f;
+                var saved=g.Save();
+                g.TranslateTransform(W/2,H/2);
+                for(int i=0;i<60;i++) {
+                    using(var p=new Pen(i%5==0?Ink:Color.Tan,radius*(i%5==0?.027f:.012f)))
+                        g.DrawLine(p,0,-radius,0,-radius*(i%5==0?.88f:.94f));
+                    g.RotateTransform(6);
+                }
+                Hand(now.Hour*30+now.Minute/2f,radius,.48f,.07f,Ink);
+                Hand(now.Minute*6+now.Second/10f,radius,.79f,.045f,Ink);
+                Hand(now.Second*6,radius,.9f,.018f,Coral);
+                g.Restore(saved);
+                foreach(int n in new[]{3,6,9,12}){
+                    double a=Math.PI*n/6;
+                    Label(n.ToString(),.5f+((float)Math.Sin(a)*.70f-.17f)*radius/W,
+                        .5f-((float)Math.Cos(a)*.70f+.13f)*radius/H,.34f*radius/W,.26f*radius/H,Ink);
+                }
             }
-            g.DrawLine(Pens.SlateGray,180,32,180,148);
+            void Hand(float angle,float radius,float length,float thickness,Color color)
+            {
+                var saved=g.Save();
+                g.RotateTransform(angle);
+                using(var p=new Pen(color,thickness*radius){StartCap=LineCap.Round,EndCap=LineCap.Round})
+                    g.DrawLine(p,0,radius*.09f,0,-length*radius);
+                g.Restore(saved);
+            }
         }
     }
 }

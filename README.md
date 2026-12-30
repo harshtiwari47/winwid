@@ -1,34 +1,49 @@
-# Still Widget Manager
+# WinWid
 
-Add clocks, calendars, photos and custom widgets to your Windows desktop. Choose from 12 built-in designs or create your own using 32 live values.
+Arrange live clocks, photos, notes and system monitors on your Windows desktop. Start with one of 18 designs, customize it, then save it in a personal category or place it directly on a monitor.
 
-**[Download Still-Setup.exe for Windows x64](https://github.com/harshtiwari47/winwid/releases/latest/download/Still-Setup.exe)** · [Release notes and SHA-256](https://github.com/harshtiwari47/winwid/releases/latest) · [Widget guide](WIDGET_SDK.md)
+**[Download WinWid for Windows x64](https://github.com/harshtiwari47/winwid/releases/latest/download/WinWid-Setup.exe)** · [Releases and checksums](https://github.com/harshtiwari47/winwid/releases/latest) · [Widget guide](docs/WIDGET_SDK.md)
 
-## Install or update
+![WinWid gallery with categories and live widget previews](docs/gallery.png)
 
-Requires 64-bit Windows 10 or 11 with .NET Framework 4.8. This release is unsigned, so Windows may show an unknown publisher warning. See [Signing](SIGNING.md).
+## Install or upgrade
 
-1. If Still is already running, choose **Quit** in the system tray. Closing the manager keeps it running. Back up `%LOCALAPPDATA%\Still\widgets.json` if you plan to roll back.
-2. Run **Still-Setup.exe** and choose **Install**. The installer includes the Rust engine and installs for your Windows account.
-3. Choose **Launch** when setup finishes. You can reopen **Still Widget Manager** from Start or the desktop shortcut. The installed app is at `%LOCALAPPDATA%\Still Widgets\Still.exe`.
+Use Windows 10 or 11 x64 with .NET Framework 4.8. The installer includes the Rust engine and installs for the current user. This release is unsigned. Windows may display an unknown publisher warning. See [Signing](docs/SIGNING.md).
 
-Still reads the older layout and fills in missing heights. Script-based widgets stay saved but paused. You can edit them into [supported templates](WIDGET_SDK.md). A save writes the new layout format, which earlier versions cannot read. Personal layouts remain separate from program files. Portable use requires Still.exe and still_engine.dll in the same directory.
+1. If WinWid or its predecessor Still is running, quit it from the system tray. Closing the manager keeps widgets running.
+2. Run **WinWid-Setup.exe** and choose **Install**, then **Launch**. You can also open **WinWid** from Start or the desktop shortcut. The executable is at `%LOCALAPPDATA%\WinWid\WinWid.exe`.
+3. On first launch WinWid looks for a previous Still layout and copies it into `%LOCALAPPDATA%\WinWid\Data\widgets.json`. It leaves the old layout alone. Older script widgets remain paused.
 
-![Widget gallery](docs/gallery.png)
+## Explore the gallery
 
-## Create and place widgets
+| Collection | Designs |
+| --- | --- |
+| Default | Digital and analog clocks, world clock, calendar, week, note, photo, countdown, daily greeting, day and year progress |
+| Minimalistic | Quiet hours, Date stamp, Daylight and System line |
+| System | CPU usage with uptime, RAM usage and battery status |
+| My categories | Your own saved designs, organized by name |
 
-- Select **+** in the gallery to add a design. Select its preview to set dimensions before adding it.
-- To make an image widget, choose **Create widget → Photo frame → Choose image**. Pick a local PNG or JPEG. **Fill & crop** covers the frame. **Fit inside** keeps the whole photo visible. Still saves a scaled copy with your layout. An exported photo widget includes that copy.
-- In **Text & live values** or **HTML / CSS template**, choose **Insert live value** to insert a placeholder at the cursor. Templates support a restricted, native display language. There is no JavaScript execution.
-- Open **On desktop** and select a widget preview to edit its width and height independently. Width ranges from 240 to 960 px, height from 100 to 960 px, subject to available screen space.
-- Use **Position** for exact X/Y coordinates, a monitor selector, a draggable preview and nine presets. **Drag on desktop** enables corner resizing. Arrow keys move. Ctrl with left/right changes width and Ctrl with up/down changes height. Shift increases the step. Enter saves and Esc cancels.
-- Use **•••** to duplicate, export or remove a widget. Import accepts .still, supported .html/.htm templates and local PNG/JPEG images. There are up to 20 instances per workspace.
+Select a preview to edit it, or use **+** to add a design. Under **On desktop**, select a preview to edit, **Position** to move, or **•••** to duplicate, export or remove a widget.
 
-![Widget editor](docs/studio.png)
+## Create a collection
 
-![More gallery widgets](docs/gallery-more.png)
+1. Choose **New category** in the sidebar. Give it a name such as *Focus*.
+2. Select **Create widget** or open a gallery preview. Customize the text, local photo or [restricted HTML/CSS template](docs/WIDGET_SDK.md). Use **Insert live value** for 34 placeholders including `{cpu}`, `{uptime}` and `{time}`.
+3. Adjust the size, font, colors and border in the live preview. Turn off **Auto radius** to set a corner radius in pixels.
+4. Choose **Save to category** and select *Focus*. Click **+** on that saved design to add an independent desktop copy. To skip the library, use **Add to desktop** directly.
+
+Use **•••** beside a category name to rename or delete it. Removing a saved design leaves desktop copies in place. A workspace holds up to 32 personal categories, 80 saved designs and 20 desktop widgets, within 64 MiB.
+
+![WinWid editor showing font, colors, border and radius controls](docs/customize.png)
+
+## Position and share
+
+- Set width from 240 to 960 px and height from 100 to 960 px, subject to available screen space. Pick a monitor, enter X/Y offsets, use a preset or drag in the preview.
+- In **Drag on desktop**, use the corners or arrow keys. Ctrl with left/right changes width and Ctrl with up/down changes height. Shift increases the step. Enter saves and Esc cancels.
+- Import `.winwid`, legacy `.still`, supported HTML, PNG or JPEG files. Exported widgets include text and embedded photos. Review them before sharing.
 
 ## Project
 
-The Rust engine owns DirectComposition, native data validation, image conversion and live values. The C# Windows host owns Explorer attachment, input, UI and GDI+ drawing. See [Development](DEVELOPMENT.md), [Architecture](ARCHITECTURE.md), [Technical decisions](TECHNICAL_DECISIONS.md) and [Roadmap](ROADMAP.md).
+WinWid uses a Rust engine and a C# Windows Forms host. See [Build and test](docs/DEVELOPMENT.md), [Architecture](docs/ARCHITECTURE.md) and [Contributing](CONTRIBUTING.md).
+
+[MIT license](LICENSE) · Third-party notices are bundled with the app.

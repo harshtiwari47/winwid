@@ -4,13 +4,13 @@ using System.Drawing.Drawing2D;
 using System.Linq;
 using System.Windows.Forms;
 
-namespace Still
+namespace WinWid
 {
-    internal sealed class Manager : Form
+    internal sealed partial class Manager : Form
     {
         readonly WidgetHost host;
         readonly Panel grid = new Panel { AutoScroll = true };
-        readonly ActionButton galleryTab, desktopTab, create, import;
+        readonly ActionButton galleryTab, desktopTab, create, import, categoryMenu;
         readonly Label heading, hint, status;
         readonly TextBox search;
         bool onDesktop;
@@ -20,22 +20,25 @@ namespace Still
         internal Manager(WidgetHost host)
         {
             this.host = host;
-            Text = "Still   •   Widget manager";
+            Text = "WinWid   •   Widget manager";
             Icon = brand;
             DoubleBuffered = true;
             AutoScaleMode = AutoScaleMode.None;
             BackColor = Ui.Canvas;
             StartPosition = FormStartPosition.CenterScreen;
             Font = Ui.Font(14);
-            ClientSize = new Size(1020, Math.Min(748, Screen.PrimaryScreen.WorkingArea.Height - 56));
-            MinimumSize = new Size(760, 540);
-            Ui.Label(this, "Still", 74, 13, 72, 45, 26, true);
-            galleryTab = Ui.Button(this, "Gallery", 164, 0, 92, 73, delegate { ShowPage(false); });
-            desktopTab = Ui.Button(this, "On desktop", 267, 0, 145, 73, delegate { ShowPage(true); });
+            ClientSize = new Size(1190, Math.Min(804, Screen.PrimaryScreen.WorkingArea.Height - 56));
+            MinimumSize = new Size(850, 580);
+            Ui.Label(this, "WinWid", 74, 13, 128, 45, 25, true);
+            galleryTab = Ui.Button(this, "Gallery", 222, 0, 92, 73, delegate { ShowPage(false); });
+            desktopTab = Ui.Button(this, "On desktop", 322, 0, 145, 73, delegate { ShowPage(true); });
             galleryTab.Tab = desktopTab.Tab = true;
             create = Ui.Button(this, "＋  Create widget", 0, 16, 155, 41, delegate { Configure(null, null); });
             create.Filled = true;
             import = Ui.Button(this, "Import", 0, 16, 90, 41, Import);
+            Controls.Add(rail);
+            categoryMenu=Ui.Button(this,"•••",0,98,42,39,CategoryOptions);
+            categoryMenu.AccessibleName="Category options";
             heading = Ui.Label(this, "", 33, 91, 390, 50, 30, true);
             search = new TextBox { BorderStyle = BorderStyle.None, Font = Ui.Font(14),
                 BackColor = Ui.Canvas, Width = 175, AccessibleName = "Search widgets" };
@@ -88,9 +91,16 @@ namespace Still
             create.Left = ClientSize.Width - create.Width - 36;
             import.Left = create.Left - import.Width - 10;
             search.Location = new Point(ClientSize.Width - 223, 108);
-            grid.Bounds = new Rectangle(36, 157, ClientSize.Width - 72, ClientSize.Height - 205);
+            int left=onDesktop?34:239;
+            rail.Visible=!onDesktop;
+            rail.Bounds=new Rectangle(0,74,210,ClientSize.Height-119);
+            heading.Left=left-4;
+            categoryMenu.Left=search.Left-94;
+            heading.Width=categoryMenu.Left-left-8;
+            grid.Bounds = new Rectangle(left, 155, ClientSize.Width-left-30, ClientSize.Height-206);
             status.Location = new Point(ClientSize.Width-221,ClientSize.Height-39);
-            hint.Width = ClientSize.Width - 260;
+            hint.Left=left-2;
+            hint.Width = ClientSize.Width-left-230;
             hint.Top = status.Top;
             Rebuild();
             Invalidate();
@@ -105,7 +115,7 @@ namespace Still
             heading.Text = desktop ? "On desktop" : "Widget gallery";
             galleryTab.Invalidate();
             desktopTab.Invalidate();
-            Rebuild();
+            LayoutContent();
         }
 
         internal void Pulse()
@@ -119,6 +129,8 @@ namespace Still
         static Color Tint(string kind)
         {
             switch (kind) {
+                case "cpu": return Faces.Hex("CBDFF0");
+                case "battery": return Faces.Hex("D4E9DB");
                 case "photo": return Faces.Hex("D1E5EE");
                 case "world": return Faces.Hex("D8DCE6");
                 case "analog": return Faces.Hex("E8DFD5");
@@ -140,12 +152,17 @@ namespace Still
             grid.AutoScrollPosition = Point.Empty;
             while (grid.Controls.Count > 0) grid.Controls[0].Dispose();
             desktopTab.Text = "On desktop   " + host.Items.Count;
+            if(!onDesktop) Sidebar();
+            categoryMenu.Visible=!onDesktop && host.Catalog.Categories.Contains(selected);
+            heading.Text=onDesktop?"On desktop":selected;
+            var catalog=gallery.OrderBy(w=>Array.IndexOf(new[]{"clock","calendar","countdown","analog","week","world","note","photo","day","year","text","cpu","memory","battery"},w.Kind))
+                .OrderBy(w=>Array.IndexOf(Widget.Packs,w.Label)).Concat(host.Catalog.Library);
             var source = onDesktop ? host.Items.ToArray() :
-                new[] { 0,6,1,7,2,11,8,9,10,3,4,5 }.Select(i => gallery[i]).ToArray();
-            var items = source.Where(w => (w.Name + " " + w.Category).IndexOf(search.Text.Trim(),
+                catalog.Where(w=>selected==Widget.Packs[0] || w.Label==selected).ToArray();
+            var items = source.Where(w => (w.Name+" "+w.Category+" "+w.Label).IndexOf(search.Text.Trim(),
                 StringComparison.CurrentCultureIgnoreCase) >= 0).ToArray();
-            int columns = Math.Max(2, Math.Min(4, (grid.Width+20)/300));
-            int height = Math.Max(157, Math.Min(204, (grid.Height - 150)/2));
+            int columns = Math.Max(2, Math.Min(4, (grid.Width+20)/287));
+            int height = Math.Max(157, Math.Min(204, (grid.Height - 154)/2));
             int row = height + 74;
             int available = grid.Width - ((items.Length+columns-1)/columns*row > grid.Height ? SystemInformation.VerticalScrollBarWidth+4 : 0);
             int width = (available - 20*(columns-1))/columns;
@@ -153,20 +170,26 @@ namespace Still
             {
                 var item = items[i];
                 bool active = onDesktop;
+                bool saved=!active && !string.IsNullOrEmpty(item.Pack);
                 var tile = new Panel { Bounds = new Rectangle((i%columns)*(width+20), i/columns*row, width, row-7) };
                 grid.Controls.Add(tile);
-                var preview = new Preview { Size = new Size(width,height), BackColor = Tint(item.Kind),
+                var preview = new Preview { Size = new Size(width,height), BackColor = item.Minimal ? Faces.Hex("E6E6E0") : Tint(item.Kind),
                     Cursor = Cursors.Hand, AccessibleName = item.Name, Design = item.Bounds.Size, Period = item.Period, Draw = px => active ?
                         host.Session(item).Render(px,false) : Faces.Render(item,px,DateTime.Now,false) };
                 tile.Controls.Add(preview);
-                preview.Click += delegate { Configure(active ? item : null, item.Copy()); };
+                preview.Click += delegate { Configure(active ? item : null, item.Copy(),saved ? item : null); };
                 if (!active)
                 {
-                    Ui.Label(tile,item.Name,0,height+7,width-58,27,17,true);
-                    var subtitle = new[] { "Local time", "Month view", "Personal memo", "Countdown", "Days elapsed", "Custom text", "Choose a local image", "Sweep dial", "Daily progress", "Live system RAM", "Seven-day view", "London and Tokyo" };
-                    Ui.Label(tile,subtitle[Array.IndexOf(gallery,item)],0,height+32,width-58,22,13).ForeColor = Ui.Muted;
+                    int room=width-(saved?96:50);
+                    Ui.Label(tile,item.Name,1,height+5,room,27,16,true);
+                    Ui.Label(tile,item.Label+"   /   "+item.Category,1,height+30,room,22,13).ForeColor=Ui.Muted;
+                    if(saved) {
+                        var actions=Ui.Button(tile,"•••",width-85,height+12,38,39,delegate{});
+                        actions.AccessibleName="Options for "+item.Name;
+                        actions.Click+=delegate { SavedOptions(item,actions); };
+                    }
                     var add = Ui.Button(tile,"＋",width-40,height+12,40,39,delegate {
-                        if (item.Kind == "photo" || item.Kind == "note" || item.Kind == "countdown" || item.Kind == "text")
+                        if (!saved && !item.Minimal && (item.Kind == "photo" || item.Kind == "note" || item.Kind == "countdown" || item.Kind == "text"))
                             Configure(null,item.Copy());
                         else Add(item.Copy());
                     });
@@ -185,9 +208,12 @@ namespace Still
             }
             if (items.Length == 0)
             {
-                Ui.Label(grid, source.Length == 0 ? "Your desktop is clear." : "No matching widgets.", 0, 50, grid.Width,45,22,true);
-                Ui.Button(grid, source.Length == 0 ? "Browse gallery" : "Clear search", 0, 108, 158, 42,
-                    delegate { if (source.Length == 0) ShowPage(false); else search.Clear(); });
+                bool empty=source.Length==0;
+                Ui.Label(grid,!empty?"No matching widgets.":onDesktop?"Your desktop is clear.":"No designs saved here yet.",0,35,grid.Width,45,22,true);
+                if(empty && !onDesktop)
+                    Ui.Label(grid,"Create a widget and choose Save to category to keep it here.",0,80,grid.Width,32,14).ForeColor=Ui.Muted;
+                Ui.Button(grid,!empty?"Clear search":onDesktop?"Browse gallery":"Create widget",0,128,165,42,
+                    delegate { if(!empty) search.Clear(); else if(onDesktop) SelectPack(Widget.Packs[0]); else Configure(null,null); });
             }
             hint.Text = onDesktop ? "Choose Position to move a widget, or select its preview to edit." :
                 "Select a preview to customize, or use + to add a widget.";
@@ -215,7 +241,7 @@ namespace Still
             options.Items.Add("Drag or resize on desktop", null, delegate { host.Arrange(item); });
             options.Items.Add("Duplicate", null, delegate { Add(item.Copy()); });
             options.Items.Add("Export widget…", null, delegate {
-                using (var save = new SaveFileDialog { Filter = "Still widget|*.still", FileName = "widget.still" })
+                using (var save = new SaveFileDialog { Filter = "WinWid widget|*.winwid", FileName = "widget.winwid" })
                 {
                     if (save.ShowDialog(this) != DialogResult.OK) return;
                     try { WidgetStore.Export(save.FileName, item); } catch (Exception e) { Ui.Alert(e); }
@@ -236,11 +262,14 @@ namespace Still
             if (host.Change(null,widget,positioned)) ShowPage(true);
         }
 
-        void Configure(Widget original, Widget draft)
+        void Configure(Widget original, Widget draft, Widget saved=null)
         {
-            using (var studio = new Studio(draft, original != null, host.Items))
+            using (var studio = new Studio(draft, original != null, host.Items,
+                s=>CategoryDialog(null,saved,s.Result,s),saved!=null))
             {
-                if (studio.ShowDialog(this) != DialogResult.OK) return;
+                var result=studio.ShowDialog(this);
+                if(result==DialogResult.Retry) { SelectPack(selected); return; }
+                if(result!=DialogResult.OK) return;
                 if (original == null) Add(studio.Result,studio.Positioned);
                 else host.Change(original,studio.Result);
             }
@@ -248,7 +277,7 @@ namespace Still
 
         void Import()
         {
-            using (var dialog = new OpenFileDialog { Filter = "Widgets and photos|*.still;*.html;*.htm;*.jpg;*.jpeg;*.png|Still widgets|*.still|Still HTML templates|*.html;*.htm|Photos|*.jpg;*.jpeg;*.png" })
+            using (var dialog = new OpenFileDialog { Filter = "Widgets and photos|*.winwid;*.still;*.html;*.htm;*.jpg;*.jpeg;*.png|WinWid widgets|*.winwid;*.still|WinWid HTML templates|*.html;*.htm|Photos|*.jpg;*.jpeg;*.png" })
             {
                 if (dialog.ShowDialog(this) != DialogResult.OK) return;
                 try { Configure(null, WidgetStore.Import(dialog.FileName)); }

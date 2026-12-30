@@ -7,7 +7,7 @@ using System.Linq;
 using System.Threading;
 using System.Windows.Forms;
 
-namespace Still
+namespace WinWid
 {
     internal static class ManagerTest
     {
@@ -64,6 +64,57 @@ namespace Still
             Check(item.Bounds == expected && GetWindowRect(host.Session(item).Surface.Handle, out edges) &&
                 edges.Location == expected.Location, "saved X/Y applied to native window");
         }
+
+        static void TestCategories(WidgetHost host)
+        {
+            var manager=host.Manager;
+            Button(manager,"System").PerformClick();
+            Wait(1350);
+            int load;
+            Check(int.TryParse(Engine.Expand("{cpu}",DateTime.Now).TrimEnd('%'),out load) &&
+                load>=0 && load<=100 && Button(manager,"Add CPU usage")!=null,"live CPU sample in System");
+            Shot(manager,"system");
+            Button(manager,"Minimalistic").PerformClick();
+            Check(Button(manager,"Add Quiet hours")!=null && Button(manager,"Add CPU usage")==null,"category filter");
+            Shot(manager,"minimal");
+            manager.BeginInvoke(new Action(delegate {
+                var dialog=Application.OpenForms.Cast<Form>().Single(f=>f.Text=="WinWid");
+                dialog.Controls.OfType<ComboBox>().Single().Text="Focus";
+                Button(dialog,"Create").PerformClick();
+            }));
+            Button(manager,"＋  New category").PerformClick();
+            Check(host.Catalog.Categories.Single()=="Focus","create personal category");
+            manager.BeginInvoke(new Action(delegate {
+                var studio=Application.OpenForms.OfType<Studio>().Single();
+                var fields=studio.Controls.OfType<NumericUpDown>();
+                var choices=studio.Controls.OfType<ComboBox>();
+                studio.Controls.OfType<TextBox>().Single(c=>c.AccessibleName=="Widget name").Text="Study time";
+                studio.Controls.OfType<TextBox>().Single(c=>c.AccessibleName=="Content").Text="Focus   /   {time}";
+                choices.Single(c=>c.AccessibleName=="Font family").SelectedIndex=4;
+                choices.Single(c=>c.AccessibleName=="Font style").SelectedIndex=2;
+                studio.Controls.OfType<CheckBox>().Single().Checked=false;
+                fields.Single(c=>c.AccessibleName=="Corner radius (px)").Value=32;
+                fields.Single(c=>c.AccessibleName=="Border (px)").Value=3;
+                fields.Single(c=>c.AccessibleName=="Text size (%)").Value=90;
+                Shot(studio,"customize");
+                studio.BeginInvoke(new Action(delegate {
+                    var dialog=Application.OpenForms.Cast<Form>().Single(f=>f.Text=="WinWid");
+                    Button(dialog,"Save").PerformClick();
+                }));
+                Button(studio,"Save to category…").PerformClick();
+            }));
+            Button(manager,"Create widget").PerformClick();
+            var saved=host.Catalog.Library.Single();
+            Check(saved.Pack=="Focus" && saved.Radius==32 && saved.Family==4 && saved.Style==2 &&
+                saved.Border==3 && saved.Scale==90 && host.Items.Count==1,"save reusable styled design");
+            Button(manager,"Add Study time").PerformClick();
+            Check(host.Items.Count==2 && host.Items.Last().Id!=saved.Id && host.Items.Last().Border==3,"independent desktop copy");
+            host.Change(host.Items.Last(),null);
+            host.EditLibrary("Focus","Study",null,null);
+            Check(host.Catalog.Library.Single().Pack=="Study","rename personal category");
+            manager.ShowPage(false);
+            Button(manager,"All widgets").PerformClick();
+        }
         [STAThread]
         static int Main()
         {
@@ -94,6 +145,7 @@ namespace Still
                     Wait(120);
                     Shot(host.Manager,"gallery-more");
                     grid.AutoScrollPosition = Point.Empty;
+                    TestCategories(host);
                     host.Manager.Add(Widget.Gallery()[1]);
                     host.Manager.Add(Widget.Gallery()[2]);
                     var custom = new Widget("text","First","Today is {weekday}",3);
@@ -117,7 +169,7 @@ namespace Still
                     using (var photo = new Studio(Widget.Gallery()[6],false))
                     {
                         photo.Show(host.Manager);
-                        photo.LoadPhoto(Path.GetFullPath("docs/clock.png"));
+                        photo.LoadPhoto(Path.GetFullPath("installer/Logo.png"));
                         photo.Controls.OfType<NumericUpDown>().Single(n=>n.AccessibleName=="Height (px)").Value=320;
                         Wait(180);
                         Shot(photo,"photo");
@@ -159,6 +211,10 @@ namespace Still
                 }
                 using (var restored = new WidgetHost(directory))
                 {
+                    Check(restored.Catalog.Library.Single().Radius==32 && restored.Catalog.Categories.Single()=="Study",
+                        "saved designs and categories survive restart");
+                    restored.EditLibrary("Study",null,null,null);
+                    Check(restored.Catalog.Library.Count==0 && restored.Items.Count==4,"remove category independently");
                     Check(restored.Items.Count == 4 && restored.Items.Last().Content == Studio.Example, "saved widget collection reload");
                     Check(restored.Items[0].Bounds == expected,"position restored after restart");
                     Wait(1400);
@@ -171,7 +227,10 @@ namespace Still
                 return 0;
             }
             catch (Exception e) { Console.WriteLine(e); return 1; }
-            finally { File.Delete(Path.Combine(directory,"widgets.json")); }
+            finally {
+                File.Delete(Path.Combine(directory,"widgets.json"));
+                if(Directory.Exists(directory) && !Directory.EnumerateFileSystemEntries(directory).Any()) Directory.Delete(directory);
+            }
         }
     }
 }

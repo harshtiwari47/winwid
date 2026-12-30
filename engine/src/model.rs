@@ -14,6 +14,21 @@ struct Widget {
     width: u32,
     #[serde(default)]
     height: u32,
+    #[serde(default)]
+    pack: String,
+    radius: Option<u32>,
+    #[serde(default)]
+    border: u32,
+    #[serde(default)]
+    border_color: u32,
+    #[serde(default)]
+    family: u32,
+    #[serde(default)]
+    style: u32,
+    #[serde(default)]
+    scale: u32,
+    background: Option<u32>,
+    foreground: Option<u32>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -21,6 +36,21 @@ struct Widget {
 struct Workspace {
     version: u32,
     items: Vec<Widget>,
+    #[serde(default)]
+    categories: Vec<String>,
+    #[serde(default)]
+    library: Vec<Widget>,
+}
+
+fn valid_category(name: &str) -> bool {
+    !name.is_empty()
+        && name.trim() == name
+        && name.encode_utf16().count() <= 28
+        && !name.chars().any(|c| c.is_control() || forbidden(c))
+        && !matches!(
+            name.to_lowercase().as_str(),
+            "all widgets" | "minimalistic" | "default" | "system"
+        )
 }
 
 fn forbidden(c: char) -> bool {
@@ -44,6 +74,22 @@ impl Widget {
             || self.name.chars().any(|c| forbidden(c) || c.is_control())
         {
             return Err("Invalid widget name, identifier or bounds.");
+        }
+        if self.radius.unwrap_or(0) > 480
+            || self.border > 16
+            || self.family > 7
+            || self.style > 4
+            || (self.scale != 0 && !(60..=160).contains(&self.scale))
+            || [
+                self.border_color,
+                self.background.unwrap_or(0),
+                self.foreground.unwrap_or(0),
+            ]
+            .iter()
+            .any(|n| *n > 0xffffff)
+            || (!self.pack.is_empty() && !valid_category(&self.pack))
+        {
+            return Err("Invalid category or appearance.");
         }
         if self.kind == "photo" {
             if self.theme > 1 {
@@ -74,6 +120,7 @@ impl Widget {
                     && chrono::NaiveDate::parse_from_str(&self.content, "%Y-%m-%d")
                         .is_ok_and(|d| (1754..=9998).contains(&chrono::Datelike::year(&d))) => {}
             "clock" | "calendar" | "year" | "analog" | "week" | "day" | "memory" | "world"
+            | "cpu" | "battery"
                 if self.content.is_empty() => {}
             _ => return Err("Unsupported widget type or invalid content."),
         }
@@ -84,21 +131,38 @@ pub fn canonical(input: &[u8], local: bool) -> EngineResult<Vec<u8>> {
     if local {
         let mut state: Workspace =
             serde_json::from_slice(input).map_err(|_| "Invalid workspace JSON.")?;
-        if !matches!(state.version, 1 | 2) || state.items.len() > 20 {
+        if !matches!(state.version, 1..=3)
+            || state.items.len() > 20
+            || state.categories.len() > 32
+            || state.library.len() > 80
+        {
             return Err("Unsupported workspace.");
         }
         let mut seen = std::collections::HashSet::new();
-        for w in &mut state.items {
+        let mut names = std::collections::HashSet::new();
+        for name in &state.categories {
+            if !valid_category(name) || !names.insert(name.to_lowercase()) {
+                return Err("Invalid or duplicate category.");
+            }
+        }
+        if state
+            .library
+            .iter()
+            .any(|w| !state.categories.contains(&w.pack))
+        {
+            return Err("Unknown category.");
+        }
+        for w in state.items.iter_mut().chain(&mut state.library) {
             w.check(true)?;
             if !seen.insert(w.id.to_ascii_lowercase()) {
                 return Err("Duplicated widget ID.");
             }
         }
-        state.version = 2;
+        state.version = 3;
         serde_json::to_vec(&state).map_err(|_| "Workspace read failed.")
     } else {
         let mut widget: Widget =
-            serde_json::from_slice(input).map_err(|_| "Invalid or unsupported .still package.")?;
+            serde_json::from_slice(input).map_err(|_| "Invalid or unsupported WinWid package.")?;
         widget.check(false)?;
         serde_json::to_vec(&widget).map_err(|_| "Widget read failed.")
     }
@@ -113,6 +177,26 @@ mod tests {
         let workspace = format!(r#"{{"Version":1,"Items":[{ITEM}]}}"#);
         let parsed = String::from_utf8(canonical(workspace.as_bytes(), true).unwrap()).unwrap();
         assert!(parsed.contains("legacy") && parsed.contains("\"Height\":180"));
+    }
+    #[test]
+    fn validate_design_fields_and_categories() {
+        let item = ITEM.replace("html", "text");
+        for field in [
+            r#""Border":17"#,
+            r#""Radius":481"#,
+            r#""Style":5"#,
+            r#""Family":"url(x)""#,
+            r#""Background":16777216"#,
+            r#""Pack":"bad\u202e""#,
+        ] {
+            let data = item.replace('}', &format!(",{field}}}"));
+            assert!(canonical(data.as_bytes(), false).is_err());
+        }
+        let names = r#"{"Version":3,"Items":[],"Categories":["Work","work"]}"#;
+        assert!(canonical(names.as_bytes(), true).is_err());
+        let old = format!(r#"{{"Version":2,"Items":[{item}]}}"#);
+        let upgraded = String::from_utf8(canonical(old.as_bytes(), true).unwrap()).unwrap();
+        assert!(upgraded.contains("\"Version\":3") && upgraded.contains("\"Library\":[]"));
     }
     #[test]
     fn deny_ambiguous_data() {

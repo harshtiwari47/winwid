@@ -5,7 +5,7 @@ using System.Drawing.Drawing2D;
 using System.Linq;
 using System.Windows.Forms;
 
-namespace Still
+namespace WinWid
 {
     internal sealed class PositionDialog : Form
     {
@@ -25,7 +25,7 @@ namespace Still
             requestedSize = widget.Bounds.Size;
             occupied = (others ?? new Widget[0]).Where(w => w.Id != widget.Id)
                 .Select(w => Placement.OnScreen(w.Bounds)).ToArray();
-            Text = "Still   •   Position widget";
+            Text = "WinWid   •   Position widget";
             BackColor = Ui.Canvas;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             StartPosition = FormStartPosition.CenterParent;

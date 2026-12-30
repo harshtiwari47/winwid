@@ -119,7 +119,7 @@ impl Layer {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn still_attach(window: *mut c_void, w: u32, h: u32) -> *mut c_void {
+extern "C" fn winwid_attach(window: *mut c_void, w: u32, h: u32) -> *mut c_void {
     if window.is_null() || !(1..=960).contains(&w) || !(1..=960).contains(&h) {
         return std::ptr::null_mut();
     }
@@ -130,7 +130,7 @@ extern "C" fn still_attach(window: *mut c_void, w: u32, h: u32) -> *mut c_void {
 
 // The host passes only its own live layer and a locked PArgb bitmap on the same thread.
 #[unsafe(no_mangle)]
-unsafe extern "C" fn still_draw(
+unsafe extern "C" fn winwid_draw(
     handle: *mut c_void,
     pixels: *const c_void,
     width: u32,
@@ -157,7 +157,7 @@ unsafe extern "C" fn still_draw(
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn still_detach(handle: *mut c_void) {
+unsafe extern "C" fn winwid_detach(handle: *mut c_void) {
     if !handle.is_null() {
         drop(unsafe { Box::from_raw(handle.cast::<Layer>()) });
     }

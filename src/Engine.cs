@@ -8,7 +8,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 
 [assembly: DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory | DllImportSearchPath.System32)]
-namespace Still
+namespace WinWid
 {
     [DataContract] internal class NativeLine
     {
@@ -26,12 +26,12 @@ namespace Still
 
     internal static class Engine
     {
-        internal const string Library = "still_engine.dll";
+        internal const string Library = "winwid_engine.dll";
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-        static extern int still_call(int op, byte[] input, UIntPtr length, long local, int offset,
+        static extern int winwid_call(int op, byte[] input, UIntPtr length, long local, int offset,
             out IntPtr output, out UIntPtr size);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-        static extern void still_free(IntPtr data, UIntPtr size);
+        static extern void winwid_free(IntPtr data, UIntPtr size);
         static readonly Encoding Utf8 = new UTF8Encoding(false,true);
         static byte[] Call(int op, byte[] input, DateTime now = default(DateTime))
         {
@@ -39,7 +39,7 @@ namespace Still
             UIntPtr size;
             long seconds = now.Ticks / TimeSpan.TicksPerSecond - 62135596800L;
             int offset = op == 1 ? (int)TimeZoneInfo.Local.GetUtcOffset(now).TotalMinutes : 0;
-            int result = still_call(op,input,(UIntPtr)input.Length,seconds,offset,out output,out size);
+            int result = winwid_call(op,input,(UIntPtr)input.Length,seconds,offset,out output,out size);
             if (result < 0) throw new InvalidDataException("Input exceeds size limit.");
             try
             {
@@ -48,7 +48,7 @@ namespace Still
                 if (result != 0) throw new InvalidDataException(Utf8.GetString(data));
                 return data;
             }
-            finally { still_free(output,size); }
+            finally { winwid_free(output,size); }
         }
 
         internal static string Expand(string text, DateTime now)

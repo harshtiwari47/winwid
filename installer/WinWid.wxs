@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" UpgradeCode="EC732B37-927B-48E7-96FD-F21B63D9A0A0"
+           Name="WinWid" Manufacturer="WinWid" Language="1033" Version="0.5.0">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited" Platform="x64"/>
+    <MajorUpgrade DowngradeErrorMessage="A newer WinWid is installed." AllowSameVersionUpgrades="yes"/>
+    <MediaTemplate EmbedCab="yes"/>
+    <Property Id="ARPNOMODIFY" Value="1"/>
+    <Icon Id="WinWid.ico" SourceFile="installer\WinWid.ico"/>
+    <Property Id="ARPPRODUCTICON" Value="WinWid.ico"/>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="INSTALLDIR" Name="WinWid">
+          <Component Id="App" Guid="B300B612-FDB2-401D-9546-C80B6D51A311" Win64="yes">
+            <File Id="WinWidExe" Source="$(var.AppExe)" Name="WinWid.exe"/>
+            <File Id="WinWidEngine" Source="bin\winwid_engine.dll"/>
+            <File Id="Notices" Source="bin\THIRD-PARTY.txt"/>
+            <File Id="License" Source="LICENSE" Name="LICENSE.txt"/>
+            <File Id="Example" Source="examples\Daylight.html"/>
+            <RemoveFolder Id="RemoveApp" On="uninstall"/>
+            <RegistryValue Root="HKCU" Key="Software\WinWid" Name="InstallDir"
+                           Type="string" Value="[INSTALLDIR]" KeyPath="yes"/>
+          </Component>
+        </Directory>
+      </Directory>
+      <Directory Id="DesktopFolder">
+        <Component Id="DesktopShortcut" Guid="24B590AC-BC10-44B5-AF73-B2F3DA9F2192" Win64="yes">
+          <Shortcut Id="WinWidDesktop" Name="WinWid" Target="[#WinWidExe]" WorkingDirectory="INSTALLDIR"
+                    Icon="WinWid.ico" IconIndex="0" Description="Create and manage desktop widgets"/>
+          <RegistryValue Root="HKCU" Key="Software\WinWid" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes"/>
+        </Component>
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Component Id="Shortcut" Guid="774BAB54-4D89-4DDE-B963-6F87D87A1454" Win64="yes">
+          <Shortcut Id="WinWidStart" Name="WinWid" Target="[#WinWidExe]" WorkingDirectory="INSTALLDIR"
+                    Icon="WinWid.ico" IconIndex="0" Description="Create and manage desktop widgets"/>
+          <RegistryValue Root="HKCU" Key="Software\WinWid" Name="StartMenu" Type="integer" Value="1" KeyPath="yes"/>
+        </Component>
+      </Directory>
+    </Directory>
+    <Feature Id="WinWidManager" Title="WinWid" Level="1">
+      <ComponentRef Id="App"/>
+      <ComponentRef Id="Shortcut"/>
+      <ComponentRef Id="DesktopShortcut"/>
+    </Feature>
+  </Product>
+</Wix>

@@ -9,7 +9,7 @@ using System.Globalization;
 using System.Text;
 using System.Windows.Forms;
 
-namespace Still
+namespace WinWid
 {
     [DataContract]
     internal sealed class Widget
@@ -18,6 +18,20 @@ namespace Still
         [DataMember] public int Theme;
         [DataMember] public string Id;
         [DataMember] public int X, Y, Width, Height;
+        [DataMember] public string Pack = "";
+        [DataMember] public int? Radius, Background, Foreground;
+        [DataMember] public int Border, BorderColor = 0xFF834D, Family, Style, Scale;
+        internal static readonly string[] Families = { "Original", "Segoe UI", "Arial", "Georgia", "Consolas", "Trebuchet MS", "Verdana", "Times New Roman" };
+        internal static readonly string[] Styles = { "Original", "Regular", "Bold", "Italic", "Bold italic" };
+        internal static readonly string[] Packs = { "All widgets", "Default", "Minimalistic", "System" };
+        internal string Label {
+            get {
+                if (!string.IsNullOrEmpty(Pack)) return Pack;
+                if (Kind=="memory" || Kind=="cpu" || Kind=="battery") return "System";
+                return Minimal ? "Minimalistic" : "Default";
+            }
+        }
+        internal bool Minimal;
         NativeLayout layout;
         string parsed;
         internal NativeLayout Template {
@@ -32,6 +46,8 @@ namespace Still
                     case "analog": case "clock": return 1;
                     case "day": case "world": return 60;
                     case "memory": return 5;
+                    case "cpu": return 1;
+                    case "battery": return 60;
                     case "html": case "text": return Engine.Period(Content);
                     case "note": case "legacy": case "photo": return 0;
                     default: return 86400;
@@ -66,8 +82,20 @@ namespace Still
                 new Widget("day", "Day arc"),
                 new Widget("memory", "Memory usage"),
                 new Widget("week", "This week"),
-                new Widget("world", "World clock")
+                new Widget("world", "World clock"),
+                new Widget("cpu","CPU usage"),
+                new Widget("battery","Battery"),
+                MinimalText("Quiet hours","{time}",0xF9F8F3,0x212A28,1),
+                MinimalText("Date stamp","{weekdayShort}  /  {day} {monthShort}",0x253432,0xE7FFC3,4),
+                MinimalText("Daylight","{dayProgress}\nof today",0xFBE2D7,0x813C28,3),
+                MinimalText("System line","CPU {cpu}   RAM {ram}",0x22232C,0xDBE5FF,4)
             };
+        }
+
+        static Widget MinimalText(string name, string text, int bg, int fg, int family)
+        {
+            return new Widget("text",name,text) { Minimal=true, Background=bg, Foreground=fg,
+                Family=family, Radius=14, Height=144 };
         }
 
         internal string Category
@@ -88,6 +116,8 @@ namespace Still
                     case "day": return "Day progress";
                     case "week": return "Calendar";
                     case "memory": return "System RAM";
+                    case "cpu": return "Processor load";
+                    case "battery": return "Battery and power";
                     default: return "Custom text";
                 }
             }
@@ -101,7 +131,10 @@ namespace Still
         {
             Guid id;
             if (!Guid.TryParseExact(Id, "N", out id) ||
-                !new[] { "clock", "note", "calendar", "countdown", "year", "text", "html", "legacy", "analog", "photo", "week", "memory", "day", "world" }.Contains(Kind) ||
+                !new[] { "clock", "note", "calendar", "countdown", "year", "text", "html", "legacy", "analog", "photo", "week", "memory", "day", "world", "cpu", "battery" }.Contains(Kind) ||
+                Radius < 0 || Radius > 480 || Border < 0 || Border > 16 || Family < 0 || Family >= Families.Length ||
+                Style < 0 || Style >= Styles.Length || (Scale != 0 && (Scale < 60 || Scale > 160)) ||
+                BorderColor < 0 || BorderColor > 0xffffff || Background < 0 || Background > 0xffffff || Foreground < 0 || Foreground > 0xffffff ||
                 string.IsNullOrWhiteSpace(Name) || Name.Length > 48 || Name.Any(char.IsControl) ||
                 Content == null || Content.Length > (Kind == "photo" ? 5300000 : Kind == "legacy" ? 65536 : Kind == "html" ? 8192 : 500) ||
                 (Kind != "photo" && Content.Any(c => (char.IsControl(c) && c != '\t' && c != '\r' && c != '\n') || Bidi(c))) || Name.Any(Bidi) ||
@@ -115,7 +148,7 @@ namespace Still
             if (Kind == "countdown" && (Deadline.Year < 1754 || Deadline.Year > 9998)) throw new InvalidDataException("Invalid date.");
         }
 
-        static bool Bidi(char c) { return c >= 0x202a && c <= 0x202e || c >= 0x2066 && c <= 0x2069; }
+        internal static bool Bidi(char c) { return c >= 0x202a && c <= 0x202e || c >= 0x2066 && c <= 0x2069; }
         internal string Expand(DateTime now) { return Engine.Expand(Content,now); }
 
         internal static Rectangle OpenSpot(IEnumerable<Widget> list, Size size)
@@ -144,13 +177,35 @@ namespace Still
     [DataContract]
     internal sealed class Workspace
     {
-        [DataMember] public int Version = 2;
+        [DataMember] public int Version = 3;
         [DataMember] public List<Widget> Items = new List<Widget>();
+        [DataMember] public List<string> Categories = new List<string>();
+        [DataMember] public List<Widget> Library = new List<Widget>();
+
+        internal void Check()
+        {
+            if (Version!=3 || Items==null || Categories==null || Library==null)
+                throw new InvalidDataException("Unknown workspace format.");
+            if (Items.Count>20 || Library.Count>80 || Categories.Count>32)
+                throw new InvalidDataException("WinWid supports 20 desktop widgets, 80 saved designs and 32 categories.");
+            var names = new HashSet<string>(Widget.Packs,StringComparer.OrdinalIgnoreCase);
+            foreach (string name in Categories)
+                if (string.IsNullOrWhiteSpace(name) || name.Length>28 || name.Trim()!=name ||
+                    name.Any(c=>char.IsControl(c) || Widget.Bidi(c)) || !names.Add(name))
+                    throw new InvalidDataException("Choose a unique category name of 1 to 28 characters.");
+            if (Library.Any(w=>!Categories.Contains(w.Pack))) throw new InvalidDataException("Select a category.");
+            var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var w in Items.Concat(Library)) {
+                w.Validate();
+                if (!ids.Add(w.Id)) throw new InvalidDataException("Duplicate widget IDs.");
+            }
+        }
     }
 
     internal sealed class WidgetStore
     {
         internal readonly string FileName;
+        internal Workspace State = new Workspace();
         internal WidgetStore(string fileName) { FileName = fileName; }
 
         internal List<Widget> Load(string legacy)
@@ -159,32 +214,36 @@ namespace Still
             {
                 var clock = Widget.Gallery()[0];
                 clock.Bounds = new LayoutStore(legacy).Read(Placement.Default);
-                return new List<Widget> { clock };
+                State = new Workspace { Items = new List<Widget> { clock } };
+                return State.Items;
             }
             var state = Engine.Workspace(ReadBytes(FileName, 64*1024*1024));
-            if (state == null || state.Version != 2 || state.Items == null || state.Items.Count > 20)
-                throw new InvalidDataException("Unknown workspace format.");
-            foreach (Widget w in state.Items) w.Validate();
-            if (state.Items.Select(w => w.Id).Distinct().Count() != state.Items.Count)
-                throw new InvalidDataException("Duplicate widget IDs.");
+            state.Check();
+            State = state;
             return state.Items;
         }
 
         internal void Save(List<Widget> items)
         {
-            if (items.Count > 20) throw new InvalidDataException("This version supports up to 20 widgets.");
-            foreach (Widget item in items) item.Validate();
-            Write(FileName, new Workspace { Items = items });
+            Save(new Workspace { Items = items, Categories=State.Categories, Library=State.Library });
+        }
+
+        internal void Save(Workspace next)
+        {
+            next.Check();
+            Write(FileName, next);
+            State = next;
         }
 
         internal static void Export(string path, Widget w)
         {
             CheckLocal(path);
-            if (!string.Equals(Path.GetExtension(path),".still",StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("Use the .still file extension.");
+            if (!new[]{".winwid",".still"}.Contains(Path.GetExtension(path).ToLowerInvariant()))
+                throw new InvalidDataException("Use the .winwid file extension.");
             if (w.Kind == "legacy") throw new InvalidDataException("Convert the disabled widget to a safe template first.");
             var copy = w.Copy();
             copy.X = copy.Y = 0;
+            copy.Pack = "";
             copy.Id = Guid.NewGuid().ToString("N");
             copy.Validate();
             Write(path, copy);
@@ -202,12 +261,13 @@ namespace Still
                 w = new Widget(photo ? "photo" : "html",name.Substring(0,Math.Min(name.Length,48)),value);
                 if (photo) w.Height = 240;
             }
-            else if (ext == ".still") w = Engine.Package(ReadBytes(path,7*1024*1024));
+            else if (ext == ".still" || ext == ".winwid") w = Engine.Package(ReadBytes(path,7*1024*1024));
             else throw new InvalidDataException("Unsupported file type.");
             if (w == null) throw new InvalidDataException("Empty widget.");
             w.Validate();
             w.Id = Guid.NewGuid().ToString("N");
             w.X = w.Y = 0;
+            w.Pack = "";
             return w;
         }
 

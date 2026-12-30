@@ -4,7 +4,7 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 
-namespace Still
+namespace WinWid
 {
     internal static class Tests
     {
@@ -61,7 +61,7 @@ namespace Still
                 bool rejected = false;
                 try { WidgetStore.Import(path + ".html"); } catch (InvalidDataException) { rejected = true; }
                 Check(rejected, "oversized HTML rejected");
-                Check(Engine.Tokens().Length == 32,"32 live values");
+                Check(Engine.Tokens().Length == 34,"34 live values");
                 Check(new Widget("text","Title","{time}").Period==60 &&
                     new Widget("text","Title","Plain text").Period==0 &&
                     new Widget("text","Title","{ram}").Period==5, "adaptive refresh periods");
@@ -73,7 +73,13 @@ namespace Still
                 Check(paused.Kind=="legacy" && paused.Content==legacyWidget.Content,"legacy code paused and preserved");
                 bool unsafePath=false;
                 try { WidgetStore.Export(path+".html",widget); } catch (InvalidDataException) { unsafePath=true; }
-                Check(unsafePath,"only .still exports allowed");
+                Check(unsafePath,"unsupported export extension refused");
+                var styled=new Widget("cpu","Processor") { Radius=0, Border=4, BorderColor=0x1267bb, Scale=120,
+                    Background=0xfefefe, Foreground=0x201805, Family=3,Style=4 };
+                WidgetStore.Export(path+".winwid",styled);
+                var decoded=WidgetStore.Import(path+".winwid");
+                Check(decoded.Style==4 && decoded.Family==3 && decoded.Radius==0 && decoded.Foreground==0x201805 &&
+                    decoded.Background==0xfefefe && decoded.BorderColor==0x1267bb && decoded.Scale==120,"style package round trip");
                 foreach (var bad in new[] {"<script>no</script>", "<main><p onload=\"no\">x</p></main>",
                     "<main style=\"background:url(x)\"><p>x</p></main>"})
                 {
@@ -82,7 +88,7 @@ namespace Still
                     try { WidgetStore.Import(path+".html"); } catch (InvalidDataException) { blocked=true; }
                     Check(blocked,"unsafe template refused");
                 }
-                var picture=WidgetStore.Import(Path.GetFullPath("docs/clock.png"));
+                var picture=WidgetStore.Import(Path.GetFullPath("installer/Logo.png"));
                 picture.Height=333;
                 WidgetStore.Export(path+".still",picture);
                 var restored=WidgetStore.Import(path+".still");
@@ -93,10 +99,24 @@ namespace Still
                 Check(new Widget("text","Name","{weekday} {time}:{seconds}").Expand(fixedTime) == "Wednesday 14:09:01",
                     "live value substitution");
                 foreach (var template in Widget.Gallery())
+                {
                     using (var face = Faces.Render(template,new Size(240,120),fixedTime,false))
                         Check(face.GetPixel(120,60).A > 0, "render " + template.Kind);
+                    foreach (var size in new[]{new Size(240,960),new Size(960,100),new Size(420,250),new Size(240,100)}) {
+                        template.Width=size.Width;
+                        template.Height=size.Height;
+                        template.Style=4;
+                        using(var face=Faces.Render(template,size,fixedTime,false)) {
+                            if(template.Kind=="countdown"){
+                                Check(face.GetPixel(size.Width-18,size.Height-15).B>100,
+                                    "mountains reach frame edge at "+size);
+                                face.Save("bin/countdown-"+size.Width+"x"+size.Height+".png",ImageFormat.Png);
+                            }
+                        }
+                    }
+                }
             }
-            finally { foreach (string ext in new[] { "", ".still", ".html", ".json" }) File.Delete(path + ext); }
+            finally { foreach (string ext in new[] { "", ".still", ".winwid", ".html", ".json" }) File.Delete(path + ext); }
 
             var time = new DateTime(2026, 9, 30, 18, 58, 28);
             using (var frame = ClockFace.Render(new Size(360,180), time))

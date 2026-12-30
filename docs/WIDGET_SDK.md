@@ -1,4 +1,4 @@
-# Still 0.4 widget authoring
+# WinWid 0.5 widget authoring
 
 ## Live values
 
@@ -10,13 +10,13 @@ Use **Insert live value** in the text or HTML template editor. Select a category
 | Date | `{date}` `{isoDate}` `{day}` `{weekday}` `{weekdayShort}` `{month}` `{monthShort}` `{monthNumber}` `{year}` |
 | Calendar | `{quarter}` `{week}` `{dayOfYear}` `{daysInMonth}` `{daysLeft}` |
 | Progress & greeting | `{greeting}` `{dayProgress}` `{yearProgress}` |
-| System | `{ram}` `{ramUsed}` `{ramTotal}` `{battery}` `{power}` |
+| System | `{ram}` `{ramUsed}` `{ramTotal}` `{battery}` `{power}` `{cpu}` `{uptime}` |
 
-Clock and calendar values use English formatting and local time except for UTC and Unix time. Week numbers use ISO weeks. Days left excludes today. Year progress counts completed days. RAM is sampled from Windows. Missing battery or power data displays N/A or Unknown.
+Clock and calendar values use English formatting and local time except for UTC and Unix time. Week numbers use ISO weeks. Days left excludes today. Year progress counts completed days. RAM and CPU usage are sampled from Windows. The first CPU reading displays an ellipsis until the next sample. Uptime shows hours and minutes since Windows started. Missing battery or power data displays N/A or Unknown.
 
 ## HTML / CSS templates
 
-Import [Daylight.html](examples/Daylight.html) or paste this into the template editor.
+Import [Daylight.html](../examples/Daylight.html) or paste this into the template editor.
 
 ```html
 <main style="background:#173c47; border-radius:22px">
@@ -26,7 +26,7 @@ Import [Daylight.html](examples/Daylight.html) or paste this into the template e
 </main>
 ```
 
-Still parses a small HTML-shaped language in Rust and draws native text and colors. It has no browser, scripting environment, native method bridge or external asset loader.
+WinWid parses a small HTML-shaped language in Rust and draws native text and colors. It has no browser, scripting environment, native method bridge or external asset loader.
 
 - Use one lowercase `main` with 1–6 direct `h1`, `p` or `small` children. Each child takes up to 512 UTF-8 bytes of plain text. The entire template is limited to 8 KiB.
 - Only a double-quoted inline `style` attribute in the form shown above is recognized. The main element accepts background or background-color and border-radius (0–48px). Text accepts color, font-size (10–72px) and font-weight (normal or bold). Colors use six hex digits with a leading #.
@@ -35,6 +35,6 @@ Still parses a small HTML-shaped language in Rust and draws native text and colo
 
 ## Sharing and data
 
-A .still file holds a single widget definition in JSON. Use the app's export command. It replaces the instance ID and clears desktop coordinates. Review the contents before sharing, especially notes and photos. The app generates a fresh ID on import. Unknown object fields and duplicate keys are rejected.
+Legacy .still packages can also be imported. A .winwid file holds a single widget definition in JSON. Use the app's export command. It replaces the instance ID and clears desktop coordinates. Review the contents before sharing, especially notes and photos. The app generates a fresh ID on import. Unknown object fields and duplicate keys are rejected.
 
-Photo files must be JPEG or PNG up to 20 MiB, 8192 px per side and 32 megapixels, with an additional 128 MiB decoded-size limit. Still auto-orients and re-encodes the visible pixels at up to 960 px per side. Local paths are not included. Package files are capped at 7 MiB and the workspace at 64 MiB.
+Photo files must be JPEG or PNG up to 20 MiB, 8192 px per side and 32 megapixels, with an additional 128 MiB decoded-size limit. WinWid auto-orients and re-encodes the visible pixels at up to 960 px per side. Local paths are not included. Package files are capped at 7 MiB and the workspace at 64 MiB.

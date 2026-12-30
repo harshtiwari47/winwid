@@ -2,7 +2,7 @@ using System;
 using System.Drawing;
 using System.Windows.Forms;
 
-namespace Still
+namespace WinWid
 {
     // Only this temporary window receives pointer input. Never route global mouse events.
     internal sealed class Editor : Form
@@ -18,7 +18,7 @@ namespace Still
         {
             this.commit = commit;
             this.render = render;
-            Text = "Still — Arrange widget";
+            Text = "WinWid — Arrange widget";
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;

@@ -2,7 +2,8 @@ use crate::EngineResult;
 use chrono::{DateTime, Datelike, Timelike, Utc};
 use windows::Win32::System::{
     Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS},
-    SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX},
+    SystemInformation::{GetTickCount64, GlobalMemoryStatusEx, MEMORYSTATUSEX},
+    Threading::GetSystemTimes,
 };
 
 // Tokens with their shortest useful time bucket in seconds. Exposed to the picker.
@@ -39,6 +40,8 @@ const TOKENS: &[(&str, u32)] = &[
     ("ramTotal", 60),
     ("battery", 60),
     ("power", 60),
+    ("cpu", 1),
+    ("uptime", 60),
 ];
 pub fn names() -> String {
     TOKENS
@@ -53,6 +56,51 @@ pub fn period(text: &str) -> u32 {
         .filter_map(|(token, bucket)| text.contains(&format!("{{{token}}}")).then_some(*bucket))
         .min()
         .unwrap_or(0)
+}
+
+// Kernel ticks include idle time. Share a recent sample across all visible widgets.
+fn utilization(previous: (u64, u64), current: (u64, u64)) -> Option<u64> {
+    let total = current.0.checked_sub(previous.0)?;
+    let idle = current.1.checked_sub(previous.1)?;
+    (total > 0 && idle <= total).then(|| ((total - idle) * 100 + total / 2) / total)
+}
+
+fn cpu() -> String {
+    use std::{sync::Mutex, time::Instant};
+    use windows::Win32::Foundation::FILETIME;
+    struct Sample {
+        time: Instant,
+        ticks: (u64, u64),
+        value: String,
+    }
+    static LAST: Mutex<Option<Sample>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(s) = last.as_ref()
+        && s.time.elapsed().as_millis() < 450
+    {
+        return s.value.clone();
+    }
+    let (mut idle, mut kernel, mut user) = (
+        FILETIME::default(),
+        FILETIME::default(),
+        FILETIME::default(),
+    );
+    if unsafe { GetSystemTimes(Some(&mut idle), Some(&mut kernel), Some(&mut user)) }.is_err() {
+        return "N/A".into();
+    }
+    let ticks = |t: FILETIME| (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime);
+    let current = (ticks(kernel) + ticks(user), ticks(idle));
+    let value = last
+        .as_ref()
+        .filter(|s| s.time.elapsed().as_secs() < 5)
+        .and_then(|s| utilization(s.ticks, current))
+        .map_or_else(|| "…".into(), |n| format!("{n}%"));
+    *last = Some(Sample {
+        time: Instant::now(),
+        ticks: current,
+        value: value.clone(),
+    });
+    value
 }
 
 fn system(name: &str) -> String {
@@ -156,6 +204,11 @@ pub fn expand(text: &str, local: i64, offset: i32) -> EngineResult<String> {
             .into(),
             "dayProgress" => format!("{}%", date.num_seconds_from_midnight() * 100 / 86400),
             "yearProgress" => format!("{}%", date.ordinal0() * 100 / days),
+            "cpu" => cpu(),
+            "uptime" => {
+                let minutes = unsafe { GetTickCount64() } / 60000;
+                format!("{}h {:02}m", minutes / 60, minutes % 60)
+            }
             "ram" | "ramUsed" | "ramTotal" | "battery" | "power" => system(key),
             _ => format!("{{{key}}}"),
         };
@@ -168,6 +221,13 @@ pub fn expand(text: &str, local: i64, offset: i32) -> EngineResult<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn processor_samples() {
+        assert_eq!(utilization((100, 60), (300, 210)), Some(25));
+        assert_eq!(utilization((100, 60), (100, 60)), None);
+        assert_eq!(utilization((100, 60), (200, 10)), None);
+        assert_eq!(period("{cpu} {uptime}"), 1);
+    }
     #[test]
     fn values_are_literal_and_bounded() {
         assert_eq!(

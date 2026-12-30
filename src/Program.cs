@@ -6,7 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Windows.Forms;
 
-namespace Still
+namespace WinWid
 {
     static class Program
     {
@@ -14,8 +14,8 @@ namespace Still
         static void Main()
         {
             bool first;
-            using (var instance = new Mutex(true, @"Local\Still.WidgetManager", out first))
-            using (var show = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\Still.ShowManager"))
+            using (var instance = new Mutex(true, @"Local\WinWid.WidgetManager", out first))
+            using (var show = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\WinWid.ShowManager"))
             {
                 if (!first) { show.Set(); return; }
                 Application.EnableVisualStyles();
@@ -30,7 +30,7 @@ namespace Still
                 }
                 catch (Exception e)
                 {
-                    MessageBox.Show("Could not open Still.\n" + e.Message, "Still", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    MessageBox.Show("Could not open WinWid.\n" + e.Message, "WinWid", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
             }
         }
@@ -108,17 +108,29 @@ namespace Still
         internal WidgetHost(string directory = null, EventWaitHandle show = null)
         {
             this.show = show;
-            directory = directory ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Still");
+            if (directory == null)
+            {
+                string root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                directory = Path.Combine(root,"WinWid","Data");
+                string old = Path.Combine(root,"Still");
+                if (!File.Exists(Path.Combine(directory,"widgets.json")) &&
+                    (File.Exists(Path.Combine(old,"widgets.json")) || File.Exists(Path.Combine(old,"clock.layout"))))
+                {
+                    var previous = new WidgetStore(Path.Combine(old,"widgets.json"));
+                    previous.Load(Path.Combine(old,"clock.layout"));
+                    new WidgetStore(Path.Combine(directory,"widgets.json")).Save(previous.State);
+                }
+            }
             store = new WidgetStore(Path.Combine(directory, "widgets.json"));
             Items = store.Load(Path.Combine(directory, "clock.layout"));
             tray.Icon = icon;
-            tray.Text = "Still • Manage widgets";
-            menu.Items.Add("Open Still", null, delegate { OpenManager(); });
+            tray.Text = "WinWid • Manage widgets";
+            menu.Items.Add("Open WinWid", null, delegate { OpenManager(); });
             menu.Items.Add(arrange);
             status = menu.Items.Add("Connecting to desktop");
             status.Enabled = false;
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("Quit Still", null, delegate { ExitThread(); });
+            menu.Items.Add("Quit WinWid", null, delegate { ExitThread(); });
             tray.ContextMenuStrip = menu;
             tray.MouseDoubleClick += delegate(object sender, MouseEventArgs e) {
                 if (e.Button == MouseButtons.Left) OpenManager();
@@ -134,6 +146,37 @@ namespace Still
         }
 
         internal TileSession Session(Widget w) { return sessions[w.Id]; }
+        internal Workspace Catalog { get { return store.State; } }
+
+        // Work on a snapshot so an invalid name or failed write leaves the gallery intact.
+        internal void EditLibrary(string oldCategory, string category, Widget original, Widget design)
+        {
+            var next = new Workspace { Items=Items, Categories=new List<string>(Catalog.Categories),
+                Library=Catalog.Library.Select(w=>w.Copy()).ToList() };
+            if (oldCategory!=null)
+            {
+                int i=next.Categories.IndexOf(oldCategory);
+                if (i<0) throw new InvalidDataException("Category no longer exists.");
+                if (category==null) {
+                    next.Categories.RemoveAt(i);
+                    next.Library.RemoveAll(w=>w.Pack==oldCategory);
+                } else {
+                    next.Categories[i]=category;
+                    foreach (var w in next.Library.Where(w=>w.Pack==oldCategory)) w.Pack=category;
+                }
+            }
+            else if (category!=null && !next.Categories.Contains(category)) next.Categories.Add(category);
+            if (original!=null) next.Library.RemoveAll(w=>w.Id==original.Id);
+            if (design!=null)
+            {
+                var copy=design.Copy();
+                copy.Id=Guid.NewGuid().ToString("N");
+                copy.Pack=category;
+                copy.X=copy.Y=0;
+                next.Library.Add(copy);
+            }
+            store.Save(next);
+        }
 
         internal void OpenManager()
         {
@@ -169,6 +212,7 @@ namespace Still
             var next = new List<Widget>(Items);
             if (original == null)
             {
+                replacement.Pack="";
                 replacement.Id = Guid.NewGuid().ToString("N");
                 replacement.Bounds = positioned ? Placement.OnScreen(replacement.Bounds) : Widget.OpenSpot(next, replacement.Bounds.Size);
                 next.Add(replacement);
@@ -178,7 +222,7 @@ namespace Still
             try { store.Save(next); }
             catch (Exception e)
             {
-                MessageBox.Show("Could not save changes.\n" + e.Message, "Still", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show("Could not save changes.\n" + e.Message, "WinWid", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return false;
             }
             Items = next;

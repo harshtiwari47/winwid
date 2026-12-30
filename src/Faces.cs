@@ -4,17 +4,19 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Drawing.Text;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 
-namespace Still
+namespace WinWid
 {
     internal static partial class Faces
     {
-        internal static Color Hex(string s) { return ColorTranslator.FromHtml("#" + s); }
-        static readonly Color Ink = Hex("242528");
-        static readonly Color Coral = Hex("E65032");
+        internal static Color Hex(string s) { return ColorTranslator.FromHtml("#"+s); }
+        internal static Color Rgb(int rgb) { return Color.FromArgb(255,Color.FromArgb(rgb)); }
+        static readonly Color Ink = Hex("242528"), Coral = Hex("E65032");
         static readonly Color[] Papers = { Hex("F6F2EA"), Hex("FFF09C"), Hex("DAD1FE"),
             Hex("BDE4CE"), Hex("FFB998"), Hex("23252D") };
         internal static readonly string[] Themes = { "Ivory", "Butter", "Lilac", "Mint", "Apricot", "Ink" };
+        static readonly ConditionalWeakTable<string,Bitmap> Images = new ConditionalWeakTable<string,Bitmap>();
 
         internal static void Box(Graphics g, Color color, float x, float y, float w, float h, float radius)
         {
@@ -22,130 +24,26 @@ namespace Still
             using (var brush = new SolidBrush(color)) g.FillPath(brush, path);
         }
 
-        static void Line(Graphics g, string s, float size, Color color, float x, float y, bool center = false, string font = "Segoe UI Semibold")
-        {
-            ClockFace.Text(g, s, font, size, color, x, y, 0, 0, center ? StringAlignment.Center : StringAlignment.Near);
-        }
-
-        static void Paragraph(Graphics g, string text, Rectangle rect, string family, float size, Color color, bool center)
-        {
-            using (var brush = new SolidBrush(color))
-            using (var font = new Font(family, size, GraphicsUnit.Pixel))
-            using (var format = new StringFormat {
-                Trimming = StringTrimming.EllipsisCharacter,
-                Alignment = center ? StringAlignment.Center : StringAlignment.Near,
-                LineAlignment = center ? StringAlignment.Center : StringAlignment.Near })
-                g.DrawString(text, font, brush, rect, format);
-        }
-
-        static void Calendar(Graphics g, DateTime day)
-        {
-            Box(g, Color.White, 2, 2, 356, 176, 20);
-            Line(g, day.ToString("MMMM", CultureInfo.InvariantCulture), 19, Coral, 69, 30, true);
-            Line(g, day.Day.ToString(), 64, Ink, 69, 86, true);
-            Line(g, day.DayOfWeek.ToString(), 16, Ink, 69, 142, true, "Segoe UI");
-            for (int i = 0; i < 7; i++) Line(g, "MTWTFSS"[i].ToString(), 12, Color.Gray, 146 + i * 30, 22, true);
-            int offset = ((int)new DateTime(day.Year, day.Month, 1).DayOfWeek + 6) % 7;
-            int count = DateTime.DaysInMonth(day.Year, day.Month);
-            for (int i = 0; i < count; i++)
-            {
-                int index = i + offset;
-                int x = 146 + index % 7 * 30, y = 45 + index / 7 * (count + offset > 35 ? 23 : 26);
-                bool active = day.Day == i + 1;
-                if (active) using (var brush = new SolidBrush(Coral)) g.FillEllipse(brush, x-11, y-11, 22, 22);
-                Line(g, (i+1).ToString(), 14, active ? Color.White : Ink, x, y, true);
-            }
-        }
-
-        static void Countdown(Graphics g, Widget widget, DateTime now)
-        {
-            Box(g, Hex("242146"), 2, 2, 356, 176, 20);
-            using (var path = ClockFace.Rounded(new Rectangle(2, 2, 356, 176), 20))
-            {
-                g.SetClip(path);
-                using (var sun = new SolidBrush(Hex("FFB892"))) g.FillEllipse(sun, 232, 51, 87, 87);
-                using (var far = new SolidBrush(Hex("8470CE")))
-                    g.FillPolygon(far, new[] { new Point(90,180), new Point(220,100), new Point(256,117), new Point(327,76), new Point(360,93), new Point(360,180) });
-                using (var near = new SolidBrush(Hex("514395")))
-                    g.FillPolygon(near, new[] { new Point(128,180),new Point(243,126),new Point(313,144),new Point(360,111), new Point(360,180) });
-                g.ResetClip();
-            }
-            int left = (widget.Deadline - now.Date).Days;
-            Paragraph(g, widget.Name, new Rectangle(21, 17, 311, 31), "Segoe UI Semibold", 20, Color.White, false);
-            Line(g, Math.Abs(left).ToString(), Math.Abs(left) > 999 ? 40 : 64, Color.White, 24, 87);
-            Line(g, left == 0 ? "Today" : (Math.Abs(left) == 1 ? "day" : "days") + (left < 0 ? " ago" : " left"),
-                18, Hex("E1D9FF"), 27, 143);
-        }
-
-        static void Year(Graphics g, DateTime day)
-        {
-            var ink = Hex("E1FFB5");
-            Box(g, Hex("153F36"), 2, 2, 356, 176, 20);
-            double progress = (day.DayOfYear - 1.0) / (DateTime.IsLeapYear(day.Year) ? 366 : 365);
-            int percent = (int)(progress * 100);
-            using (var on = new Pen(ink, 3))
-            using (var off = new Pen(Hex("467065"), 3))
-                for (int i = 0; i < 60; i++)
-                {
-                    float x = (float)Math.Sin(Math.PI * i / 30), y = -(float)Math.Cos(Math.PI * i / 30);
-                    g.DrawLine(i < 60 * progress ? on : off, 92+x*51, 90+y*51, 92+x*66, 90+y*66);
-                }
-            Line(g, percent + "%", 32, ink, 92, 90, true);
-            Line(g, day.Year.ToString(), 49, Color.White, 185, 69);
-            Line(g, "Day " + day.DayOfYear + " of " + (DateTime.IsLeapYear(day.Year) ? 366 : 365),
-                18, ink, 188, 115, false, "Segoe UI");
-        }
-
         internal static Rectangle Done(Size size) { return new Rectangle(size.Width-112,14,82,36); }
 
         internal static Bitmap Render(Widget w, Size size, DateTime now, bool editing)
         {
-            Bitmap frame = new Bitmap(size.Width,size.Height,PixelFormat.Format32bppPArgb);
-            using (var g = Graphics.FromImage(frame))
+            var frame = new Bitmap(size.Width,size.Height,PixelFormat.Format32bppPArgb);
+            using (var g=Graphics.FromImage(frame))
             {
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                float scale = Math.Min(size.Width/360f,size.Height/180f);
-                float x = (size.Width-360*scale)/2, y = (size.Height-180*scale)/2;
-                float radius = Math.Min(24, Math.Min(size.Width,size.Height)/7f);
-                if (w.Kind == "photo") Photo(g,w,size,radius);
-                else if (w.Kind == "analog") Analog(g,size,now);
-                else if (w.Kind == "html") Markup(g,w,size,now);
-                else if (w.Kind == "note" || w.Kind == "text") FlexiblePaper(g,w,now,size);
-                else if (w.Kind == "clock")
-                {
-                    using (var clock = ClockFace.Render(size,now)) g.DrawImageUnscaled(clock,0,0);
-                }
-                else
-                {
-                    Color paper = Backdrop(w.Kind);
-                    Box(g,paper,1,1,size.Width-2,size.Height-2,radius);
-                    g.TranslateTransform(x,y);
-                    g.ScaleTransform(scale,scale);
-                    switch (w.Kind)
-                    {
-                        case "calendar": Calendar(g,now); break;
-                        case "countdown": Countdown(g,w,now); break;
-                        case "year": Year(g,now); break;
-                        case "day": Day(g,now); break;
-                        case "world": World(g,now); break;
-                        case "week": Week(g,now); break;
-                        case "memory": Memory(g,now); break;
-                        default:
-                            Line(g,"Template paused",24,Ink,180,73,true);
-                            Line(g,"Open the editor to update it",16,Ink,180,113,true);
-                            break;
-                    }
-                    g.ResetTransform();
-                }
+                g.SmoothingMode=SmoothingMode.AntiAlias;
+                g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
+                g.InterpolationMode=InterpolationMode.HighQualityBicubic;
+                new Painter(g,w,size,now).Draw();
                 if (editing)
                 {
-                    using (var wash = new SolidBrush(Color.FromArgb(38, 0, 0, 0))) g.FillRectangle(wash,0,0,size.Width,size.Height);
-                    using (var pen = new Pen(Hex("FFA878"), 3)) g.DrawRectangle(pen,2,2,size.Width-4,size.Height-4);
-                    var done = Done(size);
+                    using (var wash = new SolidBrush(Color.FromArgb(38,0,0,0))) g.FillRectangle(wash,0,0,size.Width,size.Height);
+                    using (var pen = new Pen(Hex("FFA878"),3)) g.DrawRectangle(pen,2,2,size.Width-4,size.Height-4);
+                    var done=Done(size);
                     Box(g,Hex("FFB78C"),done.X,done.Y,done.Width,done.Height,12);
-                    Line(g,"Done",16,Ink,done.X+done.Width/2,done.Y+done.Height/2,true);
+                    using (var f=Ui.Font(16,true))
+                    using (var fmt=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center})
+                        g.DrawString("Done",f,Brushes.Black,done,fmt);
                     foreach (int ax in new[]{9,size.Width-21}) foreach (int ay in new[]{9,size.Height-21})
                     {
                         g.FillEllipse(Brushes.Black,ax-1,ay-1,14,14);
@@ -154,6 +52,159 @@ namespace Still
                 }
             }
             return frame;
+        }
+
+        // Layout in the actual frame. Fractions describe regions, never a stretched font or circle.
+        sealed partial class Painter
+        {
+            readonly Graphics g;
+            readonly Widget w;
+            readonly DateTime now;
+            readonly float W,H,unit,shortSide;
+            readonly bool tall;
+            NativeLayout layout;
+            internal Painter(Graphics graphics,Widget item,Size size,DateTime date)
+            {
+                g=graphics; w=item; now=date;
+                W=size.Width; H=size.Height;
+                shortSide=Math.Min(W,H);
+                unit=Math.Min(W/w.Width,H/w.Height);
+                tall=W<1.28f*H;
+            }
+
+            Color Paper()
+            {
+                if (w.Background.HasValue) return Rgb(w.Background.Value);
+                switch (w.Kind)
+                {
+                    case "html": return layout==null?Ink:ColorTranslator.FromHtml(layout.background);
+                    case "note": case "text": return Papers[w.Theme];
+                    case "clock": return Color.FromArgb(218,23,26,33);
+                    case "calendar": return Color.White;
+                    case "year": return Hex("153F36");
+                    case "countdown": return Hex("242146");
+                    case "cpu": return Hex("132E44");
+                    case "memory": return Hex("24252A");
+                    case "battery": return Hex("174238");
+                    case "day": return Hex("FFE3C2");
+                    case "week": return Hex("FAFCF6");
+                    case "world": return Hex("183953");
+                    case "analog": return Hex("FFF9EA");
+                    case "photo": return Color.Black;
+                    default: return Hex("EFE8DC");
+                }
+            }
+
+            internal void Draw()
+            {
+                if (w.Kind=="html") {
+                    try { layout=w.Template; } catch(System.IO.InvalidDataException) { layout=null; }
+                }
+                float radius=w.Radius.HasValue ? w.Radius.Value*unit :
+                    layout!=null ? layout.radius*unit : w.Kind=="note" ? 7*unit :
+                    w.Kind=="analog" ? shortSide/2 : Math.Min(24*unit,shortSide/7);
+                float edge=Math.Min(shortSide/5,w.Border*unit);
+                float pad=1+edge/2;
+                var rect=new RectangleF(pad,pad,W-2*pad,H-2*pad);
+                using(var path=ClockFace.Rounded(rect,Math.Max(0,radius-edge/2)))
+                {
+                    using(var brush=new SolidBrush(Paper())) g.FillPath(brush,path);
+                    var state=g.Save();
+                    g.SetClip(path);
+                    switch(w.Kind)
+                    {
+                        case "clock": Clock(); break;
+                        case "analog": Analog(); break;
+                        case "calendar": Calendar(); break;
+                        case "countdown": Countdown(); break;
+                        case "year": Year(); break;
+                        case "week": Week(); break;
+                        case "world": World(); break;
+                        case "day": Day(); break;
+                        case "cpu": case "memory": case "battery": Meter(); break;
+                        case "photo": Photo(); break;
+                        case "html": Markup(); break;
+                        case "text": case "note": Text(); break;
+                        default: Label("Template paused",.06f,.28f,.88f,.44f,Ink); break;
+                    }
+                    g.Restore(state);
+                    if(edge>0) using(var pen=new Pen(Rgb(w.BorderColor),edge)) g.DrawPath(pen,path);
+                }
+            }
+
+            // Fit the font to the current text box, including substituted values and selected family.
+            void Label(string value,float x,float y,float width,float height,Color color,
+                string face="Segoe UI Semibold",bool left=false,bool wrap=false,float factor=.62f,bool fixedColor=false)
+            {
+                if (string.IsNullOrEmpty(value)) return;
+                RectangleF r=new RectangleF(x*W,y*H,width*W,height*H);
+                if (w.Family>0) face=Widget.Families[w.Family];
+                var style=w.Style==0 ? FontStyle.Regular : (FontStyle)(w.Style-1);
+                if (w.Style>0 && (face=="Segoe UI Semibold" || face=="Segoe UI Semilight")) face="Segoe UI";
+                float size=Math.Max(1,r.Height*factor*(w.Scale==0 ? 1 : w.Scale/100f));
+                if (!fixedColor && w.Foreground.HasValue) color=Rgb(w.Foreground.Value);
+                using (var format=new StringFormat(StringFormat.GenericTypographic) {
+                    Alignment=left ? StringAlignment.Near : StringAlignment.Center,
+                    LineAlignment=StringAlignment.Center,Trimming=StringTrimming.EllipsisCharacter,
+                    FormatFlags=wrap ? 0 : StringFormatFlags.NoWrap })
+                using (var brush=new SolidBrush(color))
+                {
+                    for (int pass=0;pass<6;pass++) {
+                        using(var font=new Font(face,size,style,GraphicsUnit.Pixel)) {
+                            SizeF measured=g.MeasureString(value,font,new SizeF(wrap?r.Width:100000,100000),format);
+                            float fit=Math.Min(r.Width/Math.Max(1,measured.Width),r.Height/Math.Max(1,measured.Height));
+                            if(fit>=.995f || size<=1 || pass==5) {
+                                g.DrawString(value,font,brush,r,format);
+                                return;
+                            }
+                            size=Math.Max(1,size*(wrap ? Math.Min(.92f,(float)Math.Sqrt(fit)) : fit)*.98f);
+                        }
+                    }
+                }
+            }
+
+            void Text()
+            {
+                Color ink=w.Theme==5 ? Color.White : Ink;
+                if (w.Kind=="note") {
+                    Label(w.Name,.07f,.055f,.86f,.20f,ink,"Segoe UI Semibold",true);
+                    using (var pen=new Pen(Color.FromArgb(60,ink))) g.DrawLine(pen,.07f*W,.28f*H,.93f*W,.28f*H);
+                    Label(w.Content,.07f,.30f,.86f,.63f,ink,"Segoe Print",true,true,.19f);
+                } else {
+                    string value=w.Expand(now);
+                    Label(value,.07f,.085f,.86f,.83f,ink,"Georgia",false,true,
+                        value.Length<9 ? .54f : value.Length<26 ? .29f : .20f);
+                }
+            }
+
+            void Markup()
+            {
+                if(layout==null) { Label("Check your template",.05f,.35f,.90f,.30f,Color.White); return; }
+                float total=0;
+                foreach(var row in layout.lines) total+=row.size+9;
+                float y=.08f;
+                foreach(var row in layout.lines) {
+                    float h=.84f*(row.size+9)/total;
+                    Label(Engine.Expand(row.text,now),.055f,y,.89f,h,ColorTranslator.FromHtml(row.color),
+                        row.bold?"Segoe UI Semibold":"Segoe UI",false,false,.75f*row.size/(row.size+9));
+                    y+=h;
+                }
+            }
+
+            void Photo()
+            {
+                if(string.IsNullOrEmpty(w.Content)) {
+                    g.FillRectangle(Brushes.PeachPuff,0,0,W,H);
+                    g.FillEllipse(Brushes.Coral,.63f*W,.14f*H,shortSide*.28f,shortSide*.28f);
+                    Mountains(Hex("63918A"),Hex("205651"),0);
+                    Label("Choose a photo",.10f,.73f,.8f,.22f,Color.White);
+                    return;
+                }
+                var image=Images.GetValue(w.Content,Engine.Decode);
+                float x=W/image.Width,y=H/image.Height,scale=w.Theme==1 ? Math.Min(x,y) : Math.Max(x,y);
+                float width=image.Width*scale,height=image.Height*scale;
+                g.DrawImage(image,(W-width)/2,(H-height)/2,width,height);
+            }
         }
     }
 }

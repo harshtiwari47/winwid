@@ -4,7 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Windows.Forms;
 
-namespace Still
+namespace WinWid
 {
     internal enum Grip { Move, TopLeft, TopRight, BottomLeft, BottomRight }
 

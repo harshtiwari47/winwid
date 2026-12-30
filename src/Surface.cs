@@ -4,7 +4,7 @@ using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
-namespace Still
+namespace WinWid
 {
     internal sealed class Surface : NativeWindow, IDisposable
     {
