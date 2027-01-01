@@ -63,7 +63,7 @@ namespace WinWid
                 var button = Ui.Button(this,labels[i],470 + (i%3)*83,119 + (i/3)*47,77,41,
                     delegate { Set(Placement.Preset(area, requestedSize, index)); });
                 button.AccessibleName = names[i];
-                button.Font = new Font("Segoe UI Symbol",21,GraphicsUnit.Pixel);
+                button.Font = Ui.Font(21);
             }
             left = Coordinate("X from left",470);
             top = Coordinate("Y from top",599);

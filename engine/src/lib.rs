@@ -1,6 +1,7 @@
 //! Narrow native interface. Inputs and outputs are counted byte slices, never executable commands.
 mod graphics;
 mod markup;
+mod media;
 mod model;
 mod photo;
 mod values;
@@ -18,6 +19,7 @@ fn dispatch(op: u32, data: &[u8], local: i64, offset: i32) -> EngineResult<Vec<u
         6 => photo::bitmap(data),
         7 => model::canonical(data, false),
         8 => model::canonical(data, true),
+        9 => media::request(data),
         _ => Err("Unknown operation."),
     }
 }

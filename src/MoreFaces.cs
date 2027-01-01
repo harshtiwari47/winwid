@@ -31,16 +31,16 @@ namespace WinWid
                     g.FillEllipse(b,W*(tall?.61f:.76f)-d/2,H*(tall?.76f:.52f)-d/2,d,d);
                 Mountains(Hex("8470CE"),Hex("514395"),tall?0:.31f);
                 string caption=days==0?"Today":(Math.Abs(days)==1?"day":"days")+(days<0?" ago":" left");
-                Label(w.Name,.075f,.07f,.85f,tall?.13f:.20f,Color.White,"Segoe UI Semibold",true);
-                Label(Math.Abs(days).ToString(),.07f,tall?.21f:.26f,tall?.84f:.49f,tall?.23f:.46f,Color.White,"Segoe UI Semibold",true,false,.76f);
-                Label(caption,.078f,tall?.45f:.72f,tall?.85f:.34f,tall?.11f:.19f,Hex("E1D9FF"),"Segoe UI",true);
+                Label(w.Name,.075f,.07f,.85f,tall?.13f:.20f,Color.White,true,true);
+                Label(Math.Abs(days).ToString(),.07f,tall?.21f:.26f,tall?.84f:.49f,tall?.23f:.46f,Color.White,true,true,false,.76f);
+                Label(caption,.078f,tall?.45f:.72f,tall?.85f:.34f,tall?.11f:.19f,Hex("E1D9FF"),false,true);
             }
 
             void Clock()
             {
-                Label(now.ToString("dddd",English),.07f,.08f,tall?.86f:.42f,tall?.14f:.18f,Color.White,"Segoe UI Semibold",!tall);
-                Label(now.ToString("d MMM yyyy",English),tall?.07f:.53f,tall?.76f:.08f,tall?.86f:.42f,tall?.14f:.18f,Hex("CCD1DC"),"Segoe UI");
-                Label(now.ToString("HH:mm",English),.045f,tall?.24f:.257f,tall?.91f:.705f,tall?.30f:.67f,Color.White,"Segoe UI Semilight",false,false,.81f);
+                Label(now.ToString("dddd",English),.07f,.08f,tall?.86f:.42f,tall?.14f:.18f,Color.White,true,!tall);
+                Label(now.ToString("d MMM yyyy",English),tall?.07f:.53f,tall?.76f:.08f,tall?.86f:.42f,tall?.14f:.18f,Hex("CCD1DC"),false);
+                Label(now.ToString("HH:mm",English),.045f,tall?.24f:.257f,tall?.91f:.705f,tall?.30f:.67f,Color.White,false,false,false,.81f);
                 Label(now.ToString("ss",English),tall?.1f:.76f,tall?.55f:.54f,tall?.8f:.19f,tall?.16f:.31f,Hex("FFA977"));
             }
 
@@ -51,8 +51,8 @@ namespace WinWid
                 int days=DateTime.DaysInMonth(now.Year,now.Month);
                 float row=(.93f-top)/(1+(days+offset+6)/7);
                 Label(now.ToString("MMMM",English),.04f,tall?.045f:.08f,tall?.47f:.31f,tall?.12f:.19f,Coral);
-                Label(now.Day.ToString(),tall?.54f:.04f,tall?.04f:.27f,tall?.38f:.31f,tall?.23f:.42f,Ink,"Segoe UI Semibold",false,false,.76f);
-                Label(now.ToString("dddd",English),.04f,tall?.16f:.70f,tall?.47f:.31f,tall?.10f:.18f,Ink,"Segoe UI");
+                Label(now.Day.ToString(),tall?.54f:.04f,tall?.04f:.27f,tall?.38f:.31f,tall?.23f:.42f,Ink,true,false,false,.76f);
+                Label(now.ToString("dddd",English),.04f,tall?.16f:.70f,tall?.47f:.31f,tall?.10f:.18f,Ink,false);
                 for(int i=0;i<7;i++) Label("MTWTFSS"[i].ToString(),start+i*col,top,col,row,Color.Gray);
                 for(int i=0;i<days;i++){
                     int index=offset+i;
@@ -69,7 +69,7 @@ namespace WinWid
             void Week()
             {
                 int index=((int)now.DayOfWeek+6)%7;
-                Label(now.ToString("MMMM yyyy",English),.06f,.075f,.58f,.22f,Ink,"Segoe UI Semibold",true);
+                Label(now.ToString("MMMM yyyy",English),.06f,.075f,.58f,.22f,Ink,true,true);
                 Label(Engine.Expand("Week {week}",now),.67f,.09f,.27f,.18f,Color.SeaGreen);
                 float col=.90f/7;
                 for(int i=0;i<7;i++) {
@@ -88,9 +88,9 @@ namespace WinWid
                 string value=Engine.Expand(cpu?"{cpu}":power?"{battery}":"{ram}",now);
                 string detail=Engine.Expand(cpu?"Up {uptime}":power?"{power}":"{ramUsed} / {ramTotal}",now);
                 Color accent=Hex(cpu?"84DAFF":power?"F9DF8E":"9CEAAA");
-                Label(cpu?"CPU USAGE":power?"BATTERY":"MEMORY",.075f,.09f,.85f,.17f,accent,"Segoe UI Semibold",true);
-                Label(value,.07f,.26f,tall?.86f:.39f,tall?.25f:.35f,Color.White,"Segoe UI Semibold",true,false,.74f);
-                Label(detail,tall?.075f:.47f,tall?.53f:.36f,tall?.85f:.46f,.17f,Color.White,"Segoe UI",tall);
+                Label(cpu?"CPU USAGE":power?"BATTERY":"MEMORY",.075f,.09f,.85f,.17f,accent,true,true);
+                Label(value,.07f,.26f,tall?.86f:.39f,tall?.25f:.35f,Color.White,true,true,false,.74f);
+                Label(detail,tall?.075f:.47f,tall?.53f:.36f,tall?.85f:.46f,.17f,Color.White,false,tall);
                 int percent;
                 bool available=int.TryParse(value.TrimEnd('%'),out percent);
                 int bars=Math.Max(12,Math.Min(72,w.Width/11));
@@ -108,7 +108,7 @@ namespace WinWid
                     var c=i==0?Color.White:Hex("FFE2A9");
                     Label(i==0?"London":"Tokyo",x,y+.1f*a,b,.19f*a,c);
                     Label(t.ToString("HH:mm",English),x,y+.30f*a,b,.36f*a,c);
-                    Label(t.ToString("ddd, d MMM",English),x,y+.68f*a,b,.17f*a,c,"Segoe UI");
+                    Label(t.ToString("ddd, d MMM",English),x,y+.68f*a,b,.17f*a,c,false);
                 }
                 if(tall) g.DrawLine(Pens.SlateGray,.15f*W,H/2,.85f*W,H/2);
                 else g.DrawLine(Pens.SlateGray,W/2,.15f*H,W/2,.85f*H);
@@ -128,7 +128,7 @@ namespace WinWid
                     }
                 Label((int)(100*p)+"%",cx-r*.67f/W,cy-r*.42f/H,1.34f*r/W,.84f*r/H,mint);
                 Label(now.Year.ToString(),tall?.05f:.50f,tall?.57f:.19f,tall?.9f:.44f,tall?.18f:.38f,Color.White);
-                Label("Day "+now.DayOfYear+" of "+days,tall?.05f:.50f,tall?.76f:.58f,tall?.9f:.44f,tall?.12f:.20f,mint,"Segoe UI");
+                Label("Day "+now.DayOfYear+" of "+days,tall?.05f:.50f,tall?.76f:.58f,tall?.9f:.44f,tall?.12f:.20f,mint,false);
             }
 
             void Day()
@@ -138,13 +138,16 @@ namespace WinWid
                 using(var rail=new Pen(Hex("F5BA8C"),shortSide*.041f))
                 using(var progress=new Pen(Hex("DA5827"),shortSide*.041f)){
                     g.DrawArc(rail,x-rx,y-ry,2*rx,2*ry,180,180);
-                    if(p>0) g.DrawArc(progress,x-rx,y-ry,2*rx,2*ry,180,180*p);
+                    // GDI+ reports OutOfMemory for tiny nonzero sweeps at midnight.
+                    // A segment under 0.05 degrees is covered by the leading dot.
+                    float sweep=180*p;
+                    if(sweep>=.05f) g.DrawArc(progress,x-rx,y-ry,2*rx,2*ry,180,sweep);
                 }
                 double a=Math.Atan2(rx*Math.Sin(Math.PI*p),ry*Math.Cos(Math.PI*p));
                 float d=shortSide*.11f;
                 g.FillEllipse(Brushes.OrangeRed,x-rx*(float)Math.Cos(a)-d/2,y-ry*(float)Math.Sin(a)-d/2,d,d);
                 Label(Engine.Expand("{dayProgress}",now),.23f,.40f,.54f,.29f,Ink);
-                Label("of today",.25f,.69f,.5f,.17f,Ink,"Segoe UI");
+                Label("of today",.25f,.69f,.5f,.17f,Ink,false);
             }
 
             void Analog()

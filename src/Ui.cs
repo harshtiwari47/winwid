@@ -7,12 +7,13 @@ namespace WinWid
 {
     internal static class Ui
     {
-        internal static readonly Color Canvas = Faces.Hex("F7F8FA"), Ink = Faces.Hex("19212F"),
-            Muted = Faces.Hex("596578"), Border = Faces.Hex("DCE1E8"), Orange = Faces.Hex("DE5627");
+        internal static readonly Color Canvas = Faces.Hex("F7F7FC"), Ink = Faces.Hex("19212F"),
+            Muted = Faces.Hex("596578"), Border = Faces.Hex("DCE1E8"), Orange = Faces.Hex("FF723D"), Accent = Faces.Hex("6245E6");
 
+        internal const string Typeface="Segoe UI";
         internal static Font Font(int px, bool strong = false)
         {
-            return new Font(strong ? "Segoe UI Semibold" : "Segoe UI", px, GraphicsUnit.Pixel);
+            return new Font(Typeface,px,strong?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel);
         }
 
         internal static Label Label(Control parent, string text, int x, int y, int width, int h, int size, bool strong = false)
@@ -40,7 +41,8 @@ namespace WinWid
     internal class ActionButton : Button
     {
         internal bool Filled, Tab, Selected;
-        internal string Badge;
+        internal string Badge, Glyph;
+        internal Color Tint, Swatch;
         bool over, pressed;
         internal ActionButton()
         {
@@ -62,63 +64,115 @@ namespace WinWid
             Color ink = Filled ? Color.White : Ui.Ink;
             if (Badge!=null)
             {
-                if (Selected || over) Faces.Box(g,Selected?Faces.Hex("FDECE3"):Ui.Canvas,0,0,Width,Height,10);
-                Color accent=Selected?Faces.Hex("A6340D"):Ui.Muted;
-                Faces.Box(g,Selected?Ui.Orange:Faces.Hex("B6BFCB"),11,Height/2-4,8,8,4);
-                TextRenderer.DrawText(g,Text,Font,new Rectangle(25,0,Width-58,Height),Selected?accent:Ui.Ink,
-                    TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine);
-                TextRenderer.DrawText(g,Badge,Font,new Rectangle(Width-34,0,28,Height),accent,
-                    TextFormatFlags.VerticalCenter|TextFormatFlags.HorizontalCenter);
+                var fill=Selected || over ? Tint : Color.White;
+                Faces.Box(g,Selected?Ui.Accent:over?Faces.Hex("BBB2F7"):Ui.Border,0,0,Width-1,Height-1,16);
+                float gap=Selected?1.8f:1;
+                Faces.Box(g,fill,gap,gap,Width-1-2*gap,Height-1-2*gap,16-gap);
+                Icons.Draw(g,Glyph,12,10,23,Ui.Ink);
+                var flags=TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine;
+                TextRenderer.DrawText(g,Text,Font,new Rectangle(39,0,Width-82,Height-1),Selected?Ui.Accent:Ui.Ink,flags);
+                Faces.Box(g,Selected?Ui.Accent:Tint,Width-39,11,29,21,10);
+                using(var font=Ui.Font(12,true))
+                    TextRenderer.DrawText(g,Badge,font,new Rectangle(Width-39,10,29,23),Selected?Color.White:Ui.Ink,
+                        TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding);
                 if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g, Rectangle.Inflate(ClientRectangle,-4,-4));
                 return;
             }
             if (Tab)
             {
                 if (!Selected && !over) ink = Ui.Muted;
-                if (Selected) Faces.Box(g, Ui.Orange, 10, Height-4, Width-20, 3, 1.4f);
+                if (Selected) Faces.Box(g, Ui.Accent, 10, Height-4, Width-20, 3, 1.4f);
             }
             else
             {
-                Color bg = Filled ? (over ? Faces.Hex("414343") : Ui.Ink) : (over ? Faces.Hex("ECEDE9") : Color.White);
-                Faces.Box(g, Filled ? bg : Ui.Border, 0, 0, Width-1, Height-1, 9);
+                Color bg = Filled ? (over ? Faces.Hex("5034CA") : Ui.Accent) :
+                    (Selected ? Faces.Hex("ECE9FF") : over ? Faces.Hex("F2F1FF") : Color.White);
+                if(Selected) ink=Ui.Accent;
+                Faces.Box(g, Filled ? bg : Selected ? Ui.Accent : Ui.Border, 0, 0, Width-1, Height-1, 9);
                 Faces.Box(g, bg, 1, 1, Width-3, Height-3, 8);
             }
             var r = new Rectangle(0, pressed ? 1 : 0, Width, Height-1);
+            if(!Swatch.IsEmpty) {
+                Faces.Box(g,Ui.Border,10,Height/2-9,18,18,9);
+                Faces.Box(g,Swatch,11,Height/2-8,16,16,8);
+                r.X+=22; r.Width-=22;
+            } else if(Glyph!=null) {
+                int d=19;
+                int labelWidth=string.IsNullOrEmpty(Text)?0:TextRenderer.MeasureText(Text,Font).Width+6;
+                Icons.Draw(g,Glyph,Math.Max(6,(Width-labelWidth-d)/2),(Height-d)/2,d,ink);
+                r.X+=d+6; r.Width-=d+6;
+            }
             TextRenderer.DrawText(g, Text, Font, r, Enabled ? ink : Color.Gray,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
             if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g, Rectangle.Inflate(ClientRectangle,-4,-4));
         }
     }
 
-    internal sealed class Preview : Control
+    internal sealed class EditorPreview : Control
     {
-        internal Func<Size, Bitmap> Draw;
-        internal Size Design = new Size(360,180);
         int period = 1;
-        long last;
+        long last=-1;
+        Bitmap cached;
+        internal void ResetFrame() { ReleaseFrame(); Invalidate(); }
+        void ReleaseFrame()
+        {
+            if(cached!=null) cached.Dispose();
+            cached=null;
+        }
+        protected override void Dispose(bool disposing)
+        {
+            if(disposing) ReleaseFrame();
+            base.Dispose(disposing);
+        }
+        internal Widget Source;
+        long Bucket { get { return Source.PreviewBucket(period); } }
         internal int Period { set { period = value; } }
         internal void Pulse()
         {
-            var now = period == 0 ? 0 : DateTime.Now.Ticks / TimeSpan.TicksPerSecond / period;
-            if (last != now) { last = now; Invalidate(); }
+            if (last != Bucket) Invalidate();
         }
-        internal Preview() { DoubleBuffered = true; ResizeRedraw = true; }
+        internal EditorPreview() { DoubleBuffered = true; ResizeRedraw = true; }
         protected override void OnPaint(PaintEventArgs e)
         {
-            if (Draw == null) return;
+            if (Source == null) return;
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(Parent.BackColor);
-            Faces.Box(g,BackColor,0,0,Width-1,Height-1,15);
-            double ratio = Math.Min((Width-52.0)/Design.Width,(Height-32.0)/Design.Height);
-            if (ratio <= 0) return;
-            int width = Math.Max(1,(int)(ratio*Design.Width)), height = Math.Max(1,(int)(ratio*Design.Height));
-            int x = (Width-width)/2, y = (Height-height)/2;
-            using (var image = Draw(new Size(width*2,height*2)))
-            {
-                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.DrawImage(image, new Rectangle(x,y,width,height));
+            using(var path=ClockFace.Rounded(new Rectangle(0,0,Width-1,Height-1),18))
+            using(var wash=new LinearGradientBrush(ClientRectangle,Faces.Hex("DAD6FF"),Faces.Hex("FDDED3"),38f))
+            using(var dots=new SolidBrush(Color.FromArgb(106,255,255,255))) {
+                g.FillPath(wash,path);
+                for(int i=12;i<Width-8;i+=16) for(int j=12;j<Height-8;j+=16)
+                    g.FillEllipse(dots,i,j,2.2f,2.2f);
             }
+            double ratio = Math.Min((Width-52.0)/Source.Width,(Height-32.0)/Source.Height);
+            if (ratio <= 0) return;
+            int width = Math.Max(1,(int)(ratio*Source.Width)), height = Math.Max(1,(int)(ratio*Source.Height));
+            int x = (Width-width)/2, y = (Height-height)/2;
+            long bucket=Bucket;
+            if(cached!=null && cached.Width==width && cached.Height==height && last==bucket) {
+                g.DrawImageUnscaled(cached,x,y);
+                return;
+            }
+            ReleaseFrame();
+            try {
+                using(var source=Faces.Render(Source,new Size(width*2,height*2),DateTime.Now,false)) {
+                    cached=new Bitmap(width,height,System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                    using(var target=Graphics.FromImage(cached)) {
+                        target.InterpolationMode=InterpolationMode.HighQualityBicubic;
+                        target.DrawImage(source,new Rectangle(0,0,width,height));
+                    }
+                }
+                last=bucket;
+            }
+            catch (Exception ex) {
+                ReleaseFrame();
+                if(!(ex is OutOfMemoryException || ex is System.Runtime.InteropServices.ExternalException)) throw;
+                TextRenderer.DrawText(g,"Preview unavailable",Font,ClientRectangle,Ui.Ink,
+                    TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
+                return;
+            }
+            g.DrawImageUnscaled(cached,x,y);
         }
     }
 }

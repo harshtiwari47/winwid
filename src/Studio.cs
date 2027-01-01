@@ -17,13 +17,14 @@ namespace WinWid
         readonly TextBox title, content;
         readonly Label caption, help, themeLabel, feedback, photoInfo;
         readonly ComboBox theme;
-        readonly NumericUpDown width, height;
+        readonly NumericUpDown width, height, interval;
+        readonly Label every;
         readonly DateTimePicker deadline;
-        readonly Preview preview;
+        readonly EditorPreview preview;
         readonly ActionButton choose, values;
         readonly Timer timer = new Timer { Interval = 1000 };
         readonly Dictionary<string,string> drafts = new Dictionary<string,string> {
-            {"text","Good {greeting}\n{time}"},{"html",Example},{"photo",""}
+            {"text","Good {greeting}\n{time}"},{"html",Example},{"photo",""},{"gallery",""}
         };
         bool switching;
 
@@ -37,39 +38,50 @@ namespace WinWid
             ShowInTaskbar = MaximizeBox = MinimizeBox = false;
             StartPosition = FormStartPosition.CenterParent;
             Text = "WinWid   •   Widget studio";
-            BackColor = Ui.Canvas;
-            ClientSize = new Size(930,620);
+            BackColor = Color.White;
+            ClientSize = new Size(982,642);
+            DoubleBuffered=true;
             Font = Ui.Font(15);
-            Ui.Label(this,library ? "Edit saved design" : editing ? "Edit widget" : draft == null ? "Create widget" : "Add widget",25,15,348,45,27,true);
-            Ui.Label(this,"Widget name",27,72,230,24,14,true);
-            title = new TextBox { Bounds = new Rectangle(30,102,391,30),MaxLength=48,Text=Result.Name,AccessibleName="Widget name" };
+            Ui.Label(this,library ? "Edit saved design" : editing ? "Edit widget" : draft == null ? "Create widget" : "Add widget",70,12,360,45,25,true);
+            summary=Ui.Label(this,"",450,16,501,36,14,true);
+            summary.TextAlign=ContentAlignment.MiddleRight;
+            summary.ForeColor=Ui.Muted;
+            preview=new EditorPreview {Source=Result,Bounds=new Rectangle(28,86,444,233)};
+            Controls.Add(preview);
+            Ui.Label(this,"Widget name",26,333,212,23,14,true);
+            title = new TextBox { Bounds = new Rectangle(41,369,418,28),BorderStyle=BorderStyle.None,
+                MaxLength=48,Text=Result.Name,AccessibleName="Widget name" };
             Controls.Add(title);
-            caption = Ui.Label(this,"",27,145,135,28,14,true);
-            content = new TextBox { Multiline=true,ScrollBars=ScrollBars.Vertical,AcceptsReturn=true,
-                Bounds=new Rectangle(30,181,391,164),AccessibleName="Content" };
+            caption=Ui.Label(this,"",26,407,141,34,14,true);
+            content = new TextBox { Multiline=true,ScrollBars=ScrollBars.Vertical,AcceptsReturn=true,BorderStyle=BorderStyle.None,
+                Bounds=new Rectangle(40,464,424,75),AccessibleName="Content" };
             Controls.Add(content);
-            deadline = new DateTimePicker { Bounds = new Rectangle(30,181,391,29), AccessibleName="Target date" };
+            deadline = new DateTimePicker { Bounds=new Rectangle(29,456,442,29), AccessibleName="Target date" };
             if (Result.Kind=="countdown") deadline.Value=Result.Deadline;
             Controls.Add(deadline);
-            choose=Ui.Button(this,"Choose image…",30,186,180,42,ChoosePhoto);
-            photoInfo=Ui.Label(this,"",27,237,385,66,14);
+            choose=Ui.Button(this,"Choose image…",28,451,182,42,ChoosePhoto);
+            choose.Glyph="image";
+            photoInfo=Ui.Label(this,"",223,449,250,48,13);
             photoInfo.ForeColor=Ui.Muted;
-            themeLabel=Ui.Label(this,"Color",27,357,128,23,14,true);
-            theme = new ComboBox { DropDownStyle=ComboBoxStyle.DropDownList,Bounds=new Rectangle(30,385,130,32),AccessibleName="Color or photo fit" };
+            themeLabel=Ui.Label(this,"Color",516,515,161,34,14,true);
+            theme = new ComboBox { DropDownStyle=ComboBoxStyle.DropDownList,Bounds=new Rectangle(712,519,232,32),AccessibleName="Color or photo fit" };
             Controls.Add(theme);
-            width=Dimension("Width (px)",181,240,Result.Width);
-            height=Dimension("Height (px)",313,100,Result.Height);
-            Ui.Label(this,"Preview",452,72,180,24,14,true);
-            values=Ui.Button(this,"Insert live value  ▾",721,57,178,38,InsertValue);
-            preview=new Preview { Bounds=new Rectangle(454,102,445,202),BackColor=Faces.Hex("E3E8F0"),
-                Draw = px => Faces.Render(Result,px,DateTime.Now,false) };
-            Controls.Add(preview);
-            help=Ui.Label(this,"",28,420,391,66,13);
+            values=Ui.Button(this,"Insert live value  ▾",296,407,176,34,InsertValue);
+            help=Ui.Label(this,"",27,497,445,64,13);
             help.ForeColor=Ui.Muted;
-            feedback=Ui.Label(this,"",28,485,391,47,13);
+            feedback=Ui.Label(this,"",27,548,448,21,12);
             feedback.ForeColor=Color.Firebrick;
+            every=Ui.Label(this,"Change every (seconds)",28,503,213,38,14,true);
+            interval=new NumericUpDown { Minimum=5,Maximum=86400,Value=Result.Kind=="gallery"?Result.Interval:15,
+                AccessibleName="Slide interval in seconds",Bounds=new Rectangle(270,511,149,29),BorderStyle=BorderStyle.None };
+            interval.ValueChanged+=delegate{Result.SlideStart=default(DateTime); Result.Interval=(int)interval.Value; UpdateDraft();};
+            Controls.Add(interval);
             MakeAppearance();
-            Ui.Button(this,"Position…",30,550,123,42,delegate {
+            width=Number("Width (px)",526,160,185,240,960,Result.Width,i=>{});
+            height=Number("Height (px)",754,160,186,100,960,Result.Height,i=>{});
+            width.Increment=height.Increment=10;
+            presets=new[] {SizePreset("Compact",28,268,134),SizePreset("Wide",180,456,180),SizePreset("Square",332,300,300)};
+            var position=Ui.Button(this,"Position…",28,585,134,41,delegate {
                 UpdateDraft();
                 var start=Result.Copy();
                 if (!editing && !Positioned) start.Bounds=Widget.OpenSpot(others ?? new Widget[0],start.Bounds.Size);
@@ -83,46 +95,122 @@ namespace WinWid
                     location.Text="X "+Result.X+"    Y "+Result.Y+"   (desktop)";
                 }
             });
-            location=Ui.Label(this,editing ? "Current position" : "Automatic",160,550,177,42,14);
+            position.Glyph="move";
+            location=Ui.Label(this,editing ? "Current position" : "Automatic",173,585,194,41,14);
             location.ForeColor=Ui.Muted;
-            CancelButton=Ui.Button(this,"Cancel",603,550,98,42,delegate {DialogResult=DialogResult.Cancel;});
+            CancelButton=Ui.Button(this,"Cancel",665,585,92,41,delegate {DialogResult=DialogResult.Cancel;});
             if(saveDesign!=null)
-                Ui.Button(this,library?"Save design":"Save to category…",402,550,185,42,delegate {
+            {
+                var save=Ui.Button(this,library?"Save design":"Save to category…",449,585,201,41,delegate {
                     if(ValidDraft() && saveDesign(this)) DialogResult=DialogResult.Retry;
-                }).Filled=library;
-            Ui.Button(this,editing && !library ? "Save changes" : "Add to desktop",714,550,185,42,Save).Filled=!library;
+                });
+                save.Filled=library;
+                save.Glyph="save";
+            }
+            var primary=Ui.Button(this,editing && !library ? "Save changes" : "Add to desktop",770,585,183,41,Save);
+            primary.Filled=!library;
+            primary.Glyph=editing?"save":"plus";
             if (draft==null)
             {
                 var kind = new ComboBox { DropDownStyle=ComboBoxStyle.DropDownList,
-                    Bounds=new Rectangle(178,146,243,32), AccessibleName="Widget type" };
-                kind.Items.AddRange(new[]{"Text & live values","Photo frame","HTML / CSS template"});
+                    Bounds=new Rectangle(259,369,205,32), AccessibleName="Widget type" };
+                kind.Items.AddRange(new[]{"Text & live values","Photo frame","HTML / CSS template","Photo gallery"});
                 kind.SelectedIndex=0;
                 kind.SelectedIndexChanged += delegate {
                     drafts[Result.Kind]=Result.Content;
-                    Result.Kind=new[]{"text","photo","html"}[kind.SelectedIndex];
+                    Result.Kind=new[]{"text","photo","html","gallery"}[kind.SelectedIndex];
                     Result.Content=drafts[Result.Kind];
-                    Result.Theme=Result.Kind=="photo"?0:2;
+                    Result.Theme=Result.Kind=="photo" || Result.Kind=="gallery"?0:2;
+                    Result.Interval=Result.Kind=="gallery"?(int)interval.Value:0;
                     Setup();
                 };
+                title.Width=187;
+                Ui.Label(this,"Widget type",246,333,209,23,14,true);
                 Controls.Add(kind);
                 kind.BringToFront();
+            }
+            foreach(Control c in Controls) {
+                var picker=c as ComboBox;
+                if(picker!=null) picker.FlatStyle=FlatStyle.Flat;
+                if(c is TextBox || c is NumericUpDown || c is ComboBox) {
+                    c.GotFocus+=delegate { Invalidate(); };
+                    c.LostFocus+=delegate { Invalidate(); };
+                }
             }
             title.TextChanged+=delegate { UpdateDraft(); };
             content.TextChanged+=delegate { UpdateDraft(); };
             theme.SelectedIndexChanged+=delegate {
-                if(!switching && Result.Kind!="photo") Result.Background=null;
+                if(!switching && Result.Kind!="photo" && Result.Kind!="gallery") Result.Background=null;
                 UpdateDraft();
             };
             deadline.ValueChanged+=delegate { UpdateDraft(); };
             width.ValueChanged+=delegate { UpdateDraft(); };
             height.ValueChanged+=delegate { UpdateDraft(); };
+            if(Result.Kind=="pomodoro") {
+                var fields=new NumericUpDown[4];
+                int[] defaults=Result.Classic?new[]{25,5,5,1}:new[]{Result.FocusMinutes,Result.BreakMinutes,Result.LongMinutes,Result.Rounds};
+                for(int j=0;j<4;j++) {
+                    fields[j]=Number(new[]{"Focus","Break","Long break","Sessions"}[j],39+j*114,486,78,1,j==3?8:60,defaults[j],i=>{
+                        Result.FocusMinutes=(int)fields[0].Value;
+                        Result.BreakMinutes=(int)fields[1].Value;
+                        Result.LongMinutes=(int)fields[2].Value;
+                        Result.Rounds=(int)fields[3].Value;
+                        Result.Elapsed=Result.Lap=0;
+                        Result.TimerAction(0,Widget.GetTickCount64());
+                    });
+                }
+            }
             Setup();
-            if (legacy) help.Text="Scripts are paused. Replace the old source with a WinWid template. Cancel keeps the original.";
-            timer.Tick+=delegate { preview.Pulse(); };
+            if (legacy) feedback.Text="Scripts are paused. Replace the source with a supported template.";
+            timer.Tick+=delegate {
+                if(Result.Kind=="media") Playback.Update(0,Result.Variant==3);
+                timer.Interval=Result.Kind=="media" && Result.Marquee?40:1000;
+                preview.Pulse();
+            };
             timer.Start();
         }
-        readonly Label location;
-        ComboBox family,style;
+        readonly Label location,summary;
+        readonly ActionButton[] presets;
+        NumericUpDown radius;
+        ActionButton autoRadius;
+        bool syncingRadius,isPhoto;
+        Label typography;
+        readonly List<Control> fontFields=new List<Control>();
+
+        ActionButton SizePreset(string name,int x,int w,int h)
+        {
+            var button=Ui.Button(this,name,x,450,140,41,delegate { width.Value=w; height.Value=h; });
+            button.Tag=new Size(w,h);
+            return button;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            var g=e.Graphics;
+            g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            Icons.Draw(g,"spark",28,18,31,Ui.Accent);
+            Icons.Draw(g,"shape",518,89,24,Ui.Accent);
+            if(typography!=null && typography.Visible) Icons.Draw(g,isPhoto?"image":"type",518,288,24,Ui.Accent);
+            Icons.Draw(g,"colors",518,411,24,Ui.Accent);
+            using(var rule=new Pen(Ui.Border)) {
+                g.DrawLine(rule,0,67,Width,67);
+                g.DrawLine(rule,0,570,Width,570);
+                g.DrawLine(rule,494,89,494,548);
+            }
+            foreach(Control c in Controls) {
+                if(!c.Visible || !(c is TextBox || c is ComboBox || c is NumericUpDown)) continue;
+                Rectangle box=Rectangle.Inflate(c.Bounds,8,6);
+                if(c==title || c==content) box=new Rectangle(28,box.Top,c==title && title.Width<200?214:444,box.Height);
+                using(var shape=ClockFace.Rounded(box,9))
+                using(var pen=new Pen(c.ContainsFocus?Ui.Accent:Ui.Border,c.ContainsFocus?1.6f:1f))
+                    g.DrawPath(pen,shape);
+            }
+        }
+        ComboBox style,effect;
+        NumericUpDown opacity;
+        Label typeface;
+        ActionButton gradient;
         NumericUpDown scale;
         ActionButton ink,background,borderInk;
 
@@ -133,9 +221,10 @@ namespace WinWid
 
         ComboBox Choice(string label,int x,int width,string[] options,int value,Action<int> change)
         {
-            Ui.Label(this,label,x-3,357,width,24,13,true);
+            fontFields.Add(Ui.Label(this,label,x-10,321,width+15,24,13,true));
             var field=new ComboBox { DropDownStyle=ComboBoxStyle.DropDownList,
-                Bounds=new Rectangle(x,385,width,30),AccessibleName=label };
+                Bounds=new Rectangle(x,356,width,30),AccessibleName=label };
+            fontFields.Add(field);
             field.Items.AddRange(options);
             field.SelectedIndex=value;
             field.SelectedIndexChanged+=delegate { change(field.SelectedIndex); UpdateDraft(); };
@@ -145,9 +234,10 @@ namespace WinWid
 
         NumericUpDown Number(string label,int x,int y,int width,int min,int max,int value,Action<int> change)
         {
-            Ui.Label(this,label,x-3,y-27,width,23,13,true);
+            var captionLabel=Ui.Label(this,label,x-10,y-35,label=="Corner radius (px)"?132:width+15,23,13,true);
+            if(y==356) fontFields.Add(captionLabel);
             var field=new NumericUpDown { Bounds=new Rectangle(x,y,width,30),AccessibleName=label,
-                Minimum=min,Maximum=max,Value=value };
+                Minimum=min,Maximum=max,Value=value,BorderStyle=BorderStyle.None };
             field.ValueChanged+=delegate { change((int)field.Value); UpdateDraft(); };
             Controls.Add(field);
             return field;
@@ -155,7 +245,7 @@ namespace WinWid
 
         ActionButton ColorChoice(int x,string name,Func<int?> current,Action<int> set)
         {
-            var button=Ui.Button(this,name,x,495,141,36,delegate {
+            var button=Ui.Button(this,name,x,454,137,40,delegate {
                 using(var chooser=new ColorDialog {FullOpen=true,Color=Faces.Rgb(current()??0x252833)}) {
                     if(chooser.ShowDialog(this)!=DialogResult.OK) return;
                     set(chooser.Color.ToArgb()&0xffffff);
@@ -169,60 +259,97 @@ namespace WinWid
 
         void MakeAppearance()
         {
-            Ui.Label(this,"Appearance",451,315,220,34,18,true);
-            family=Choice("Font family",454,171,Widget.Families,Result.Family,i=>Result.Family=i);
-            style=Choice("Font style",636,140,Widget.Styles,Result.Style,i=>Result.Style=i);
-            scale=Number("Text size (%)",787,385,112,60,160,Result.Scale==0?100:Result.Scale,i=>Result.Scale=i);
+            Ui.Label(this,"Size & shape",550,82,215,36,18,true);
+            typography=Ui.Label(this,"Typography",550,281,244,36,18,true);
+            Ui.Label(this,"Colors & background",550,405,360,36,18,true);
+            typeface=Ui.Label(this,Ui.Typeface,517,345,165,41,15,true);
+            themeLabel.SetBounds(516,321,161,24);
+            theme.SetBounds(526,356,148,30);
+            style=Choice("Font style",710,112,Widget.Styles,Result.Style,i=>Result.Style=i);
+            scale=Number("Text size (%)",858,356,82,60,160,Result.Scale==0?100:Result.Scale,i=>Result.Scale=i);
+            fontFields.Add(scale);
             scale.Increment=5;
-            var radius=Number("Corner radius (px)",454,452,151,0,480,Result.Radius??24,i=>Result.Radius=i);
-            var border=Number("Border (px)",616,452,104,0,16,Result.Border,i=>Result.Border=i);
-            var auto=new CheckBox { Text="Auto radius",Bounds=new Rectangle(746,447,150,32),Checked=!Result.Radius.HasValue };
-            radius.Enabled=!auto.Checked;
-            auto.CheckedChanged+=delegate {
-                radius.Enabled=!auto.Checked;
-                Result.Radius=auto.Checked?(int?)null:(int)radius.Value;
+            radius=Number("Corner radius (px)",526,239,185,0,480,Result.Radius??24,i=>{
+                if(!syncingRadius) Result.Radius=i;
+            });
+            radius.TextChanged+=delegate {
+                int v;
+                if(!syncingRadius && radius.ContainsFocus && int.TryParse(radius.Text,out v) && v>=0 && v<=480) {
+                    Result.Radius=v;
+                    UpdateDraft();
+                }
+            };
+            autoRadius=Ui.Button(this,"Auto",657,196,62,27,delegate {
+                Result.Radius=Result.Radius.HasValue?(int?)null:(int)radius.Value;
+                UpdateDraft();
+            });
+            autoRadius.AccessibleName="Auto radius";
+            autoRadius.Font=Ui.Font(12,true);
+            var border=Number("Border (px)",754,239,186,0,16,Result.Border,i=>Result.Border=i);
+            background=ColorChoice(518,"Fill color",()=>Result.Background,c=>Result.Background=c);
+            ink=ColorChoice(666,"Text color",()=>Result.Foreground,c=>Result.Foreground=c);
+            borderInk=ColorChoice(814,"Border color",()=>Result.BorderColor,c=>Result.BorderColor=c);
+            Ui.Label(this,"Finish",516,497,128,23,13,true);
+            effect=new ComboBox { DropDownStyle=ComboBoxStyle.DropDownList, Bounds=new Rectangle(526,529,123,28),
+                AccessibleName="Background finish" };
+            effect.Items.AddRange(new[]{"Solid","Gradient","Glass"});
+            effect.SelectedIndex=Result.Effect;
+            Controls.Add(effect);
+            opacity=Number("Opacity (%)",675,532,120,0,100,Result.Opacity??(Result.Kind=="clock" && !Result.Background.HasValue?85:100),i=>Result.Opacity=i);
+            opacity.Increment=5;
+            gradient=ColorChoice(814,"Gradient end color",()=>Result.Gradient??0x7958ED,c=>Result.Gradient=c);
+            gradient.Top=517;
+            effect.SelectedIndexChanged+=delegate {
+                Result.Effect=effect.SelectedIndex;
+                if(Result.Effect==2 && opacity.Value==100) opacity.Value=65;
                 UpdateDraft();
             };
-            Controls.Add(auto);
-            background=ColorChoice(454,"Fill color",()=>Result.Background,c=>Result.Background=c);
-            ink=ColorChoice(606,"Text color",()=>Result.Foreground,c=>Result.Foreground=c);
-            borderInk=ColorChoice(758,"Border color",()=>Result.BorderColor,c=>Result.BorderColor=c);
-            Ui.Button(this,"Reset style",785,315,114,33,delegate {
-                family.SelectedIndex=style.SelectedIndex=0;
+            Ui.Button(this,"Reset style",834,83,117,35,delegate {
+                style.SelectedIndex=0;
+                effect.SelectedIndex=0;
+                opacity.Value=Result.Kind=="clock"?85:100;
+                Result.Opacity=Result.Gradient=null;
                 scale.Value=100;
                 border.Value=0;
-                auto.Checked=true;
+                Result.Radius=null;
                 Result.Foreground=Result.Background=null;
                 Result.BorderColor=0xff834d;
                 UpdateDraft();
             });
         }
 
-        NumericUpDown Dimension(string name,int x,int min,int value)
-        {
-            Ui.Label(this,name,x-3,357,111,23,14,true);
-            var field = new NumericUpDown { Bounds=new Rectangle(x,385,108,30),Minimum=min,Maximum=960,
-                Value=value,Increment=10,AccessibleName=name };
-            Controls.Add(field);
-            return field;
-        }
-
         void Setup()
         {
             switching=true;
             string k=Result.Kind;
-            bool photo=k=="photo", html=k=="html", paper=k=="text" || k=="note";
+            bool gallery=k=="gallery";
+            interval.Visible=every.Visible=gallery;
+            choose.Text=gallery?"Manage photos…":"Choose image…";
+            bool photo=k=="photo" || gallery, html=k=="html", paper=k=="text" || k=="note";
             content.Visible=html || paper;
             deadline.Visible=k=="countdown";
             choose.Visible=photo;
             values.Visible=k=="text" || html;
-            photoInfo.Visible=!(html || paper || k=="countdown");
-            caption.Text=photo ? "Picture" : html ? "Template" : paper ? "Content" : k=="countdown" ? "Target date" : "Design";
-            content.Font=html ? new Font("Consolas",14,GraphicsUnit.Pixel) : Ui.Font(16);
+            photoInfo.Visible=photo;
+            foreach(var button in presets) button.Visible=!(photo || html || paper || k=="countdown" || k=="pomodoro");
+            help.Visible=!(html || paper || gallery);
+            help.SetBounds(27,k=="pomodoro"?515:497,445,k=="pomodoro"?32:64);
+            typography.Text=photo?"Photo frame":"Typography";
+            isPhoto=photo;
+            foreach(var c in fontFields) c.Visible=!photo;
+            ink.Visible=!photo;
+            borderInk.Left=photo?741:814;
+            background.Width=borderInk.Width=photo?210:137;
+            themeLabel.Text=photo?"Image fit":paper?"Color preset":"Font";
+            typeface.Visible=!photo && !paper;
+            themeLabel.Top=321;
+            theme.Top=356;
+            caption.Width=k=="pomodoro"?415:180;
+            caption.Text=k=="pomodoro"?"Session length in minutes" : gallery ? "Slide show" : k=="note" ? "One item per line" : photo ? "Picture" : html ? "Template" : paper ? "Content" : k=="countdown" ? "Target date" : "Quick sizes";
+            content.Font=Ui.Font(html?14:16);
             content.MaxLength=html ? 65536 : 500;
             content.Text=photo ? "" : Result.Content.Replace("\r\n","\n").Replace("\n","\r\n");
-            theme.Visible=themeLabel.Visible=paper || photo;
-            themeLabel.Text=photo ? "Image fit" : "Color";
+            theme.Visible=paper || photo;
             theme.Items.Clear();
             theme.Items.AddRange(photo ? new[]{"Fill & crop","Fit inside"} : Faces.Themes);
             theme.SelectedIndex=Result.Theme;
@@ -231,8 +358,15 @@ namespace WinWid
                 k=="text" ? "Use Insert live value to add the time, date, calendar progress, memory usage or battery level at the cursor." :
                 k=="note" ? "The preview shows how much text fits. Increase the height for longer notes." :
                 k=="countdown" ? "Choose an event name and date. After the event the widget shows the days since it happened." :
+                k=="counter" ? "Use −, Reset and + on the desktop to update your count." :
+                k=="water" ? "Track up to eight glasses. Press Reset on the desktop to start over." :
+                k=="pomodoro" ? "The last session gets a long break. Changing timing resets the timer." :
+                k=="pet" ? "Use your pet’s name as the widget name. Log each meal on your desktop to see the time since feeding." :
+                k=="room" ? "A manual temperature target. Use − and + to change it and the center button to switch units. No thermostat connection." :
+                k=="stopwatch" ? "Start and pause on the desktop. Lap saves the current split. Reset clears both times." :
+                k=="media" ? "Shows the current Windows media session. Use the desktop buttons to go back, play or pause, and skip." :
                 "Change width and height separately. Choose Position to place this widget on a display.";
-            family.Enabled=style.Enabled=scale.Enabled=ink.Enabled=!photo;
+            Invalidate();
             switching=false;
             UpdateDraft();
         }
@@ -243,11 +377,25 @@ namespace WinWid
             UpdateDraft();
         }
 
+        internal void LoadGallery(string[] files)
+        {
+            SetGallery(PhotoSet.Collect(Result.Slides,files));
+        }
+        void SetGallery(string contentValue)
+        {
+            Result.Content=contentValue;
+            Result.SlideStart=default(DateTime);
+            UpdateDraft();
+        }
         void ChoosePhoto()
         {
-            using (var file=new OpenFileDialog { Title="Choose a photo",Filter="Images|*.png;*.jpg;*.jpeg", RestoreDirectory=true })
-            {
-                if (file.ShowDialog(this)!=DialogResult.OK) return;
+            if(Result.Kind=="gallery") {
+                using(var dialog=new PhotoSet(Result.Slides))
+                    if(dialog.ShowDialog(this)==DialogResult.OK) SetGallery(dialog.Value);
+                return;
+            }
+            using(var file=new OpenFileDialog { Title="Choose a photo",Filter="Images|*.png;*.jpg;*.jpeg", RestoreDirectory=true }) {
+                if(file.ShowDialog(this)!=DialogResult.OK) return;
                 try { LoadPhoto(file.FileName); } catch(Exception e) { Ui.Alert(e); }
             }
         }
@@ -278,7 +426,7 @@ namespace WinWid
 
         void UpdateDraft()
         {
-            if (switching) return;
+            if (switching || syncingRadius) return;
             Result.Name=title.Text.Trim();
             Result.Width=(int)width.Value;
             Result.Height=(int)height.Value;
@@ -287,20 +435,37 @@ namespace WinWid
             else if (Result.Kind=="text" || Result.Kind=="note" || Result.Kind=="html")
                 Result.Content=content.Text.Replace("\r\n","\n");
             bool picture=Result.Kind=="photo";
-            photoInfo.Text=picture ? (Result.Content.Length==0 ? "Choose a local PNG or JPEG up to 20 MiB." :
-                "Photo attached. A scaled copy is saved in your layout, so you can move the original.") : Result.Category;
+            photoInfo.Text=Result.Kind=="gallery"?(Result.Content.Length==0?"Select 2 to 10 local PNG or JPEG images.":Result.Slides.Length+" photos included. Add, remove or reorder them.") : picture ? (Result.Content.Length==0 ? "Choose a local PNG or JPEG up to 20 MiB." :
+                "Photo attached. A copy is saved with your widget.") : "";
+            summary.Text=Result.Category+"     /     "+Result.Width+" × "+Result.Height+" px";
+            foreach(var button in presets) {
+                button.Selected=Result.Bounds.Size.Equals(button.Tag);
+                button.Invalidate();
+            }
             feedback.Text="";
             if (Result.Kind=="html")
             {
                 try { var layout=Result.Template; }
                 catch (Exception e) { feedback.Text=e.Message; }
             }
+            if(!Result.Radius.HasValue) {
+                syncingRadius=true;
+                try { radius.Value=Faces.AutoRadius(Result); }
+                finally { syncingRadius=false; }
+            }
+            autoRadius.Selected=!Result.Radius.HasValue;
+            autoRadius.Invalidate();
+            background.Swatch=Result.Background.HasValue?Faces.Rgb(Result.Background.Value):Ui.Canvas;
+            ink.Swatch=Result.Foreground.HasValue?Faces.Rgb(Result.Foreground.Value):Ui.Ink;
+            borderInk.Swatch=Faces.Rgb(Result.BorderColor);
             background.Text=Swatch("Fill",Result.Background);
             ink.Text=Swatch("Text",Result.Foreground);
             borderInk.Text=Swatch("Edge",Result.BorderColor);
-            preview.Design=Result.Bounds.Size;
             preview.Period=Result.Period;
-            preview.Invalidate();
+            gradient.Visible=Result.Effect==1;
+            gradient.Text=Swatch("End",Result.Gradient??0x7958ED);
+            gradient.Swatch=Faces.Rgb(Result.Gradient??0x7958ED);
+            preview.ResetFrame();
         }
 
         bool ValidDraft()

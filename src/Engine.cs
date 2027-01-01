@@ -57,6 +57,7 @@ namespace WinWid
         }
         internal static string[] Tokens() { return Utf8.GetString(Call(2,new byte[0])).Split(' '); }
         internal static int Period(string source) { return BitConverter.ToInt32(Call(3,Utf8.GetBytes(source)),0); }
+        internal static string[] Media(byte command) { return Utf8.GetString(Call(9,new[]{command})).Split('\n'); }
         internal static NativeLayout Layout(string input)
         {
             return FromNative<NativeLayout>(Call(4,Utf8.GetBytes(input)));

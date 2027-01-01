@@ -6,7 +6,7 @@ try {
     New-Item -ItemType Directory -Force -Path bin | Out-Null
     & .\build-engine.ps1
     $flags = @('/nologo', '/warnaserror+', '/codepage:65001', '/optimize+', '/platform:x64', '/win32manifest:app.manifest',
-        '/r:System.Runtime.Serialization.dll')
+        '/r:System.Runtime.Serialization.dll', '/r:Accessibility.dll', '/resource:assets\icons.svg,WinWid.icons.svg')
     & $compiler @flags /out:bin\Probe.exe /main:WinWid.Probe src\*.cs tests\Probe.cs
     if ($LASTEXITCODE) { throw 'Probe build failed' }
     & $compiler @flags /out:bin\Tests.exe /main:WinWid.Tests src\*.cs tests\Tests.cs

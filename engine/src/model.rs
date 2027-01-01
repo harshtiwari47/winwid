@@ -29,15 +29,44 @@ struct Widget {
     scale: u32,
     background: Option<u32>,
     foreground: Option<u32>,
+    #[serde(default)]
+    effect: u32,
+    opacity: Option<u32>,
+    gradient: Option<u32>,
+    #[serde(default)]
+    count: i32,
+    #[serde(default)]
+    variant: u32,
+    #[serde(default)]
+    interval: u32,
+    #[serde(default)]
+    elapsed: u64,
+    #[serde(default)]
+    lap: u64,
+    #[serde(default)]
+    focus_minutes: u32,
+    #[serde(default)]
+    break_minutes: u32,
+    #[serde(default)]
+    long_minutes: u32,
+    #[serde(default)]
+    rounds: u32,
+    #[serde(default)]
+    fed_at: u64,
 }
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase", deny_unknown_fields)]
 struct Workspace {
     version: u32,
+    // Accept pre-0.13 backups without keeping or re-exporting shell preferences.
+    #[serde(default, rename = "Dock", skip_serializing)]
+    _legacy_dock: Option<serde::de::IgnoredAny>,
     items: Vec<Widget>,
     #[serde(default)]
     categories: Vec<String>,
+    #[serde(default)]
+    category_icons: Vec<u8>,
     #[serde(default)]
     library: Vec<Widget>,
 }
@@ -75,9 +104,47 @@ impl Widget {
         {
             return Err("Invalid widget name, identifier or bounds.");
         }
+        let custom = self.focus_minutes != 0
+            || self.break_minutes != 0
+            || self.long_minutes != 0
+            || self.rounds != 0;
+        if custom
+            && (self.kind != "pomodoro"
+                || !(1..=60).contains(&self.focus_minutes)
+                || !(1..=60).contains(&self.break_minutes)
+                || !(1..=60).contains(&self.long_minutes)
+                || !(1..=8).contains(&self.rounds))
+        {
+            return Err("Invalid focus session settings.");
+        }
+        let cycle = if custom {
+            u64::from(
+                (self.focus_minutes + self.break_minutes) * (self.rounds - 1)
+                    + self.focus_minutes
+                    + self.long_minutes,
+            ) * 60000
+        } else {
+            1800000
+        };
+        let variants = match self.kind.as_str() {
+            "gallery" | "pomodoro" => 4,
+            "media" => 3,
+            _ => 2,
+        };
         if self.radius.unwrap_or(0) > 480
             || self.border > 16
             || self.family > 7
+            || self.effect > 2
+            || self.opacity.unwrap_or(100) > 100
+            || self.gradient.unwrap_or(0) > 0xffffff
+            || self.count.unsigned_abs() > 999999
+            || (self.kind == "water" && !(0..=8).contains(&self.count))
+            || self.variant > variants
+            || self.fed_at > 253402300799
+            || (self.kind == "room" && (!(50..=90).contains(&self.count) || self.theme > 1))
+            || self.elapsed > 359999999
+            || self.lap > self.elapsed
+            || (self.kind == "pomodoro" && self.elapsed >= cycle)
             || self.style > 4
             || (self.scale != 0 && !(60..=160).contains(&self.scale))
             || [
@@ -90,6 +157,22 @@ impl Widget {
             || (!self.pack.is_empty() && !valid_category(&self.pack))
         {
             return Err("Invalid category or appearance.");
+        }
+        if self.kind == "gallery" {
+            if self.theme > 1
+                || !(5..=86400).contains(&self.interval)
+                || self.content.len() > 16 * 1024 * 1024
+            {
+                return Err("Invalid gallery settings.");
+            }
+            let slides: Vec<_> = self.content.splitn(11, '\n').collect();
+            if !(2..=10).contains(&slides.len()) {
+                return Err("Select 2 to 10 images.");
+            }
+            for slide in slides {
+                photo::bitmap(slide.as_bytes())?;
+            }
+            return Ok(());
         }
         if self.kind == "photo" {
             if self.theme > 1 {
@@ -112,7 +195,8 @@ impl Widget {
             "html" => {
                 markup::parse(&self.content)?;
             }
-            "text" | "note"
+            "note" if self.content.encode_utf16().count() <= 500 => {}
+            "text"
                 if self.content.encode_utf16().count() <= 500
                     && !self.content.trim().is_empty() => {}
             "countdown"
@@ -120,7 +204,8 @@ impl Widget {
                     && chrono::NaiveDate::parse_from_str(&self.content, "%Y-%m-%d")
                         .is_ok_and(|d| (1754..=9998).contains(&chrono::Datelike::year(&d))) => {}
             "clock" | "calendar" | "year" | "analog" | "week" | "day" | "memory" | "world"
-            | "cpu" | "battery"
+            | "cpu" | "battery" | "counter" | "water" | "media" | "stopwatch" | "pomodoro"
+            | "room" | "pet" | "dial"
                 if self.content.is_empty() => {}
             _ => return Err("Unsupported widget type or invalid content."),
         }
@@ -133,11 +218,14 @@ pub fn canonical(input: &[u8], local: bool) -> EngineResult<Vec<u8>> {
             serde_json::from_slice(input).map_err(|_| "Invalid workspace JSON.")?;
         if !matches!(state.version, 1..=3)
             || state.items.len() > 20
-            || state.categories.len() > 32
-            || state.library.len() > 80
+            || state.categories.len() > 128
+            || state.library.len() > 160
+            || state.category_icons.len() > state.categories.len()
+            || state.category_icons.iter().any(|&i| i >= 10)
         {
             return Err("Unsupported workspace.");
         }
+        state.category_icons.resize(state.categories.len(), 0);
         let mut seen = std::collections::HashSet::new();
         let mut names = std::collections::HashSet::new();
         for name in &state.categories {
@@ -184,6 +272,11 @@ mod tests {
         for field in [
             r#""Border":17"#,
             r#""Radius":481"#,
+            r#""Variant":3"#,
+            r#""Rounds":99"#,
+            r#""FedAt":253402300800"#,
+            r#""Elapsed":360000000"#,
+            r#""Lap":1"#,
             r#""Style":5"#,
             r#""Family":"url(x)""#,
             r#""Background":16777216"#,
@@ -197,6 +290,22 @@ mod tests {
         let old = format!(r#"{{"Version":2,"Items":[{item}]}}"#);
         let upgraded = String::from_utf8(canonical(old.as_bytes(), true).unwrap()).unwrap();
         assert!(upgraded.contains("\"Version\":3") && upgraded.contains("\"Library\":[]"));
+    }
+    #[test]
+    fn retired_preferences_are_discarded_on_import() {
+        let base = br#"{"Version":3,"Items":[],"Categories":["Study"]}"#;
+        let expected = canonical(base, true).unwrap();
+        assert!(!String::from_utf8_lossy(&expected).contains("Dock"));
+        for legacy in [
+            r#"null"#,
+            r#"{"Enabled":true,"Style":4,"Size":38,"Gap":10}"#,
+            r#"{"Enabled":true,"Native":true,"Style":1,"Reveal":true,"Finish":3}"#,
+        ] {
+            let input =
+                format!(r#"{{"Version":3,"Items":[],"Categories":["Study"],"Dock":{legacy}}}"#);
+            assert_eq!(canonical(input.as_bytes(), true).unwrap(), expected);
+        }
+        assert!(canonical(br#"{"Version":3,"Items":[],"Other":1}"#, true).is_err());
     }
     #[test]
     fn deny_ambiguous_data() {

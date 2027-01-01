@@ -1,4 +1,4 @@
-# Development and verification · 0.5
+# Development and verification
 
 ## Build
 
@@ -21,8 +21,11 @@ Use a normal Explorer session. The following tests show temporary windows and us
 
 ```powershell
 .\bin\ManagerTest.exe
+.\bin\ManagerTest.exe --scroll
 .\bin\Probe.exe --write
 .\bin\Probe.exe --read
 ```
+
+The scroll benchmark runs three trips from the first row to the last and back. Each trip forces 80 synchronous redraws. Compare runs at the same window size and display scale. These timings measure application work, excluding monitor refresh and input latency.
 
 For a separate pixel-level test run bin/Probe.exe with some blank wallpaper exposed. It checks relative ordering, two rendered colors, a transparent pixel, mouse target and overlap. Exit 6 means the desktop was covered. A hung or restricted Explorer session may prevent attachment.
