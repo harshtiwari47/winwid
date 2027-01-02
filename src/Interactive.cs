@@ -15,32 +15,44 @@ namespace WinWid
             int x=(int)(size.Width*(.5f+(index-1)*.287f));
             return new Rectangle(x-w/2,(int)(size.Height*.69f),w,h);
         }
-        static Rectangle ControlBox(Widget w,Size s,int i)
+        internal static Rectangle ControlBox(Widget w,Size s,int i)
         {
+            if(w.Kind=="controls" || w.Kind=="charge") return QuickPanel.Bounds(w,s,i);
             if(w.Kind=="pet") return i==0?new Rectangle((int)(s.Width*.575f),(int)(s.Height*.774f),(int)(s.Width*.346f),(int)(s.Height*.14f)):Rectangle.Empty;
             bool album=w.Kind=="media" && w.Variant==3;
+            if(w.CompactFocus) return ActionBounds(s,i);
             if(album || (w.Kind=="pomodoro" && w.Variant>=3) || w.Kind=="room") {
                 float width=i==1?.35f:.19f;
                 return new Rectangle((int)(s.Width*(.5f+(i-1)*.31f-width/2)),(int)(s.Height*(album?.79f:.796f)),(int)(s.Width*width),(int)(s.Height*.134f));
             }
             return ActionBounds(s,i);
         }
-        static int Rows(Widget widget) { return Math.Min(8,Math.Max(2,widget.Height/42)); }
-        static Rectangle NoteBox(Widget w,Size s,int index)
+        static float NoteHeader(float width,float height)
         {
+            return Math.Min(height*.29f,width*.30f);
+        }
+        internal static int Rows(Widget widget)
+        {
+            int capacity=Math.Max(2,(int)((widget.Height*.95f-NoteHeader(widget.Width,widget.Height))/35));
+            return Math.Min(Math.Min(12,capacity),Math.Max(3,widget.Lines.Length));
+        }
+        internal static Rectangle NoteBox(Widget w,Size s,int index)
+        {
+            float header=NoteHeader(s.Width,s.Height);
             if(index==0) {
-                int d=(int)Math.Min(s.Height*.215f,s.Width*.14f);
-                return new Rectangle((int)(s.Width*.94f)-d,(int)(s.Height*.15f)-d/2,d,d);
+                int d=(int)Math.Min(header*.74f,s.Width*.135f);
+                return new Rectangle((int)(s.Width*.94f)-d,(int)(header-d)/2,d,d);
             }
-            int height=(int)(s.Height*.66f/Rows(w));
-            return new Rectangle((int)(s.Width*.055f),(int)(s.Height*.28f)+(index-1)*height,(int)(s.Width*.89f),height-2);
+            float step=Math.Min((s.Height*.95f-header)/Rows(w),s.Width*.19f);
+            return new Rectangle((int)(s.Width*.055f),(int)(header+(index-1)*step),
+                (int)(s.Width*.89f),Math.Max(1,(int)(step*.88f)));
         }
         internal static int Hit(Widget w,Size size,Point p)
         {
             if(w.Kind=="note") {
                 int n=Math.Min(w.Lines.Length,Rows(w));
                 for(int i=0;i<=n;i++) if(NoteBox(w,size,i).Contains(p)) return i;
-            } else for(int i=0;i<3;i++) {
+            } else for(int i=0;i<(w.Kind=="controls"?5:w.Kind=="charge"?1:3);i++) {
                 if(w.Kind=="media" && !Playback.Available(i)) continue;
                 if(ControlBox(w,size,i).Contains(p)) return i;
             }
@@ -62,7 +74,7 @@ namespace WinWid
                     continue;
                 }
                 bool done=lines[i-1].StartsWith("✓ ",StringComparison.Ordinal);
-                Box(g,Color.FromArgb(done?14:40,Color.White),r.X,r.Y,r.Width,r.Height,r.Height*.22f);
+                Box(g,Color.FromArgb(done?24:81,Color.White),r.X,r.Y,r.Width,r.Height,r.Height*.22f);
                 float d=Math.Min(r.Width*.065f,r.Height*.49f),x0=r.X+d*.5f,y0=r.Y+(r.Height-d)/2;
                 using(var pen=new Pen(Color.FromArgb(180,ink),Math.Max(1,d*.1f))) {
                     if(done) {
@@ -73,7 +85,7 @@ namespace WinWid
                 }
                 string line=done?lines[i-1].Substring(2):lines[i-1];
                 var style=w.Style==0?FontStyle.Regular:(FontStyle)(w.Style-1);
-                using(var font=new Font(Ui.Typeface,Math.Max(2,Math.Min(r.Height*.55f,r.Width*.063f)*(w.Scale==0?1:w.Scale*.01f)),done?style|FontStyle.Strikeout:style,GraphicsUnit.Pixel))
+                using(var font=new Font(Ui.Typeface,Math.Max(2,Math.Min(r.Height*.68f,Math.Min(r.Height*.53f,r.Width*.072f)*(w.Scale==0?1:w.Scale*.01f))),done?style|FontStyle.Strikeout:style,GraphicsUnit.Pixel))
                 using(var fmt=new StringFormat {LineAlignment=StringAlignment.Center,Trimming=StringTrimming.EllipsisCharacter,FormatFlags=StringFormatFlags.NoWrap})
                 using(var brush=new SolidBrush(Color.FromArgb(done?150:255,ink)))
                     g.DrawString(line,font,brush,new RectangleF(x0+d*1.55f,r.Y,r.Width-d*2.6f,r.Height),fmt);
@@ -83,6 +95,7 @@ namespace WinWid
         {
             g.SmoothingMode=SmoothingMode.AntiAlias;
             g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            if(w.Kind=="controls" || w.Kind=="charge") return;
             if(w.Kind=="note"){ Notes(g,w,size); return; }
             bool music=w.Kind=="media";
             var actions=w.Actions;
@@ -90,7 +103,7 @@ namespace WinWid
                 if(music && !Playback.Available(i)) continue;
                 var r=ControlBox(w,size,i);
                 if(r.IsEmpty) continue;
-                if(w.Kind=="pet" || w.Kind=="room" || (w.Kind=="pomodoro" && w.Variant>=3) || (music && w.Variant==3 && i==1)) {
+                if(w.Kind=="pet" || w.Kind=="room" || (w.Kind=="pomodoro" && w.Variant>=3 && !w.CompactFocus) || (music && w.Variant==3 && i==1)) {
                     string label=w.Kind=="pet"?"Log meal":w.Kind=="room"?(i==1?(w.Theme==0?"°F / °C":"°C / °F"):i==0?"−":"+"):actions[i];
                     bool light=i==1 || w.Kind=="pet";
                     Box(g,light?Color.White:Color.FromArgb(49,Color.White),r.X,r.Y,r.Width,r.Height,r.Height/2f);
@@ -100,10 +113,11 @@ namespace WinWid
                     continue;
                 }
                 bool primary=i==(w.Kind=="water"?2:1);
-                Color fill=primary?Color.White:Color.FromArgb(64,165,194,235);
+                bool pale=w.Background.HasValue && Rgb(w.Background.Value).GetBrightness()>.68f;
+                Color fill=primary?Color.White:pale?Color.FromArgb(42,23,44,91):Color.FromArgb(64,165,194,235);
                 Box(g,fill,r.X,r.Y,r.Width,r.Height,Math.Min(r.Width,r.Height)*.5f);
                 float x=r.X+r.Width/2f,y=r.Y+r.Height/2f,a=Math.Min(r.Height,r.Width)*.21f;
-                using(var brush=new SolidBrush(primary?Hex("192543"):Color.White))
+                using(var brush=new SolidBrush(primary || pale?Hex("192543"):Color.White))
                 using(var pen=new Pen(brush,Math.Max(1,a*.28f)) { StartCap=LineCap.Round,EndCap=LineCap.Round })
                 {
                     if(music) {
@@ -149,18 +163,34 @@ namespace WinWid
                 X=bounds.Left,Y=bounds.Top,Width=bounds.Width,Height=bounds.Height });
             try {
                 Paint(w);
-                var shell=GetAncestor(desktop.View,2);
-                var previous=Desktop.GetWindow(shell,3);
-                if(previous==Handle) previous=Desktop.GetWindow(Handle,3);
-                if(!SetWindowPos(Handle,previous,bounds.Left,bounds.Top,size.Width,size.Height,0x0050))
-                    throw new InvalidOperationException("Cannot place interactive controls.");
+                Place(desktop,bounds,true);
             } catch { Dispose(); throw; }
+        }
+
+        internal void Place(Desktop desktop,Rectangle bounds,bool initial)
+        {
+            var shell=GetAncestor(desktop.View,2);
+            if(!initial && Desktop.IsWindowVisible(Handle) && Desktop.Above(Handle,shell)) return;
+            var previous=Desktop.GetWindow(shell,3);
+            if(previous==Handle) previous=Desktop.GetWindow(Handle,3);
+            if(!SetWindowPos(Handle,previous,bounds.Left,bounds.Top,size.Width,size.Height,0x0050))
+                throw new InvalidOperationException("Cannot place interactive controls.");
         }
 
         internal void Paint(Widget w)
         {
             using(var bitmap=new Bitmap(size.Width,size.Height,PixelFormat.Format32bppPArgb)) {
-                using(var g=Graphics.FromImage(bitmap)) Faces.Buttons(g,w,size);
+                // Paint the visible controls with the widget so Show Desktop cannot
+                // separate the labels from their backgrounds. Only hit regions live here.
+                using(var g=Graphics.FromImage(bitmap))
+                using(var hit=new SolidBrush(Color.FromArgb(1,0,0,0))) {
+                    int n=w.Kind=="note"?Math.Min(w.Lines.Length,Faces.Rows(w))+1:w.Kind=="controls"?5:w.Kind=="charge"?1:3;
+                    for(int i=0;i<n;i++) {
+                        if(w.Kind=="media" && !Playback.Available(i)) continue;
+                        var r=w.Kind=="note"?Faces.NoteBox(w,size,i):Faces.ControlBox(w,size,i);
+                        if(!r.IsEmpty) g.FillRectangle(hit,r);
+                    }
+                }
                 Surface.PaintBitmap(Handle,bitmap);
             }
         }

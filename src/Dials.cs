@@ -19,6 +19,13 @@ namespace WinWid
                 int current=w.RoundAt(w.Elapsed)+1,total=Math.Max(1,w.Rounds);
                 string phase=rest?(current==total && !w.Classic?"Long break":"Short break"):"Focus";
                 string digits=(seconds/60).ToString("00")+":"+(seconds%60).ToString("00");
+                if(w.CompactFocus) {
+                    Label(phase+"   /   "+current+" of "+total,.07f,.05f,.86f,.17f,rest?Hex("95EACD"):Hex("A1D6FF"));
+                    Label(digits,.08f,.20f,.84f,.36f,Color.White,factor:.77f);
+                    Box(g,Hex("414249"),W*.11f,H*.585f,W*.78f,H*.034f,H*.017f);
+                    if(progress>0) Box(g,w.Variant==3?Hex("75C7FF"):Hex("FF5036"),W*.11f,H*.585f,W*.78f*progress,H*.034f,H*.017f);
+                    return;
+                }
                 if(w.Variant==3) {
                     using(var gradient=new LinearGradientBrush(new RectangleF(0,0,W,H),Color.Blue,Color.LightBlue,62f))
                     using(var outline=ClockFace.Rounded(new RectangleF(0,0,W,H),(w.Radius??AutoRadius(w))*unit)) {
@@ -98,18 +105,17 @@ namespace WinWid
                 float d=shortSide,cx=W/2,cy=H/2;
                 if(w.Variant==1) {
                     string time=now.ToString("HHmm",CultureInfo.InvariantCulture);
-                    for(int i=0;i<4;i++) Segment(time[i]-'0',cx+d*(i%2==0?-.299f:-.045f),cy+d*(i<2?-.317f:.058f),d*.139f);
-                    var state=g.Save();
-                    g.TranslateTransform(cx+d*.305f,cy);
-                    g.RotateTransform(-90);
-                    using(var font=Ui.Font(Math.Max(3,(int)(d*.084f)),true))
-                    using(var small=Ui.Font(Math.Max(3,(int)(d*.027f)),true))
-                    using(var fmt=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center}) {
-                        g.DrawString(now.ToString("dd MMM",CultureInfo.InvariantCulture).ToUpperInvariant(),font,Brushes.Black,new PointF(-d*.149f,0),fmt);
-                        Box(g,Color.White,d*.095f,-d*.042f,d*.266f,d*.084f,d*.041f);
-                        g.DrawString(now.ToString("dddd",CultureInfo.InvariantCulture).ToUpperInvariant(),small,Brushes.IndianRed,new PointF(.228f*d,0),fmt);
+                    bool wide=W>=1.48f*H;
+                    float len=wide?Math.Min(W*.133f,H*.25f):Math.Min(W*.16f,H*.149f);
+                    for(int i=0;i<4;i++) {
+                        float x=wide?cx+len*(i*1.43f-2.65f+(i<2?-.23f:.23f)):cx+len*(i%2==0?-1.28f:.28f);
+                        float y=wide?H*.39f-len:H*(i<2?.235f:.607f)-len;
+                        Segment(time[i]-'0',x,y,len);
                     }
-                    g.Restore(state);
+                    if(wide) foreach(int sign in new[]{-1,1}) Disc(Ink,cx,H*.39f+len*.4f*sign,len*.18f);
+                    Box(g,Color.White,.07f*W,.819f*H,.86f*W,.127f*H,d*.055f);
+                    Label(now.ToString("dddd",English),.095f,.824f,.46f,.116f,Hex("AD3A46"));
+                    Label(now.ToString("dd MMM",English),.58f,.824f,.32f,.116f,Ink);
                     return;
                 }
                 d*=.92f;
@@ -131,7 +137,7 @@ namespace WinWid
                     // Corner readout stays beyond the ends of the hands.
                     Label(now.ToString("HH"),(cx+d*.225f)/W,(cy-d*.397f)/H,.20f*d/W,.181f*d/H,Ink);
                     Label(now.ToString("mm"),(cx+d*.225f)/W,(cy-d*.258f)/H,.20f*d/W,.181f*d/H,Ink,false);
-                    Label(now.ToString("dddd",CultureInfo.InvariantCulture).ToUpperInvariant(),(cx-d*.23f)/W,(cy+d*.297f)/H,.46f*d/W,.06f*d/H,Coral);
+                    Label(now.ToString("dddd",CultureInfo.InvariantCulture).ToUpperInvariant(),(cx-d*.273f)/W,(cy+d*.29f)/H,.546f*d/W,.094f*d/H,Hex("BB3545"));
                 }
                 Disc(Color.FromArgb(30,Ink),cx,cy+d*.012f,d*.25f);
                 Disc(Color.White,cx,cy,d*.247f);
@@ -141,7 +147,7 @@ namespace WinWid
                     if(!roman) {
                         float dx=(float)Math.Sin(a),dy=-(float)Math.Cos(a);
                         if(dx>.38f && dy<-.15f) length=Math.Min(length,.24f);
-                        if(dy>.84f) length=Math.Min(length,.28f);
+                        if(dy>.70f) length=Math.Min(length,.255f);
                     } else if(i==2) length=.35f;
                     using(var pen=new Pen(i==2?Hex("F64A57"):i==0?Hex("747D8C"):Hex("B7BDC8"),d*(i==2?.007f:i==1?.024f:.036f)) { StartCap=LineCap.Round,EndCap=LineCap.Round })
                         g.DrawLine(pen,cx,cy,cx+(float)Math.Sin(a)*d*length,cy-(float)Math.Cos(a)*d*length);

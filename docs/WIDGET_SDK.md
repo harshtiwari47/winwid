@@ -1,4 +1,4 @@
-# WinWid 0.5 widget authoring
+# WinWid widget authoring
 
 ## Live values
 
@@ -36,5 +36,7 @@ WinWid parses a small HTML-shaped language in Rust and draws native text and col
 ## Sharing and data
 
 Legacy .still packages can also be imported. A .winwid file holds a single widget definition in JSON. Use the app's export command. It replaces the instance ID and clears desktop coordinates. Review the contents before sharing, especially notes and photos. The app generates a fresh ID on import. Unknown object fields and duplicate keys are rejected.
+
+Animated GIFs must be local files up to 8 MiB, with 2–160 frames, at most 960 pixels per side and at most 16 million total canvas pixels across frames. Large animations are scaled for playback to keep decoded buffers within about 24 MB. Each GIF widget loops one animation. Animations are separate from photo slideshows.
 
 Photo files must be JPEG or PNG up to 20 MiB, 8192 px per side and 32 megapixels, with an additional 128 MiB decoded-size limit. WinWid auto-orients and re-encodes the visible pixels at up to 960 px per side. Local paths are not included. Photo galleries hold 2 to 10 embedded images totaling up to 16 MiB after base64 encoding. Package files are capped at 24 MiB and the workspace at 64 MiB.

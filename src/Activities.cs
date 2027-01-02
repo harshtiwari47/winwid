@@ -42,6 +42,7 @@ namespace WinWid
             else Count=Math.Max(50,Math.Min(90,Count+(index==0?-1:1)));
         }
         long started;
+        internal bool CompactFocus {get{return Kind=="pomodoro" && Variant>=3 && Height*10<Width*7;}}
         internal bool TimerFace { get {return Kind=="stopwatch" || Kind=="pomodoro";} }
         internal bool Running { get {return started!=0;} }
         internal long ReadTime(long now) {
@@ -76,6 +77,8 @@ namespace WinWid
         }
         internal string[] Actions {
             get {
+                if(Kind=="controls") return new[]{"Wi-Fi","Bluetooth","Do not disturb…","Settings…","Power & battery…"};
+                if(Kind=="charge") return new[]{"Power & battery…"};
                 if(Kind=="note") return new[]{"Manage items…"};
                 if(Kind=="pet") return new[]{"Log meal"};
                 if(Kind=="room") return new[]{"Cooler",Theme==0?"Show Celsius":"Show Fahrenheit","Warmer"};

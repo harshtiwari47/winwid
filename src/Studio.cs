@@ -24,7 +24,7 @@ namespace WinWid
         readonly ActionButton choose, values;
         readonly Timer timer = new Timer { Interval = 1000 };
         readonly Dictionary<string,string> drafts = new Dictionary<string,string> {
-            {"text","Good {greeting}\n{time}"},{"html",Example},{"photo",""},{"gallery",""}
+            {"text","Good {greeting}\n{time}"},{"html",Example},{"photo",""},{"gallery",""},{"gif",""},{"folder",""}
         };
         bool switching;
 
@@ -114,13 +114,17 @@ namespace WinWid
             {
                 var kind = new ComboBox { DropDownStyle=ComboBoxStyle.DropDownList,
                     Bounds=new Rectangle(259,369,205,32), AccessibleName="Widget type" };
-                kind.Items.AddRange(new[]{"Text & live values","Photo frame","HTML / CSS template","Photo gallery"});
+                kind.Items.AddRange(new[]{"Text & live values","Photo frame","HTML / CSS template","Photo gallery","Animated GIF","File holder"});
                 kind.SelectedIndex=0;
                 kind.SelectedIndexChanged += delegate {
+                    switching=true;
                     drafts[Result.Kind]=Result.Content;
-                    Result.Kind=new[]{"text","photo","html","gallery"}[kind.SelectedIndex];
+                    Result.Kind=new[]{"text","photo","html","gallery","gif","folder"}[kind.SelectedIndex];
                     Result.Content=drafts[Result.Kind];
-                    Result.Theme=Result.Kind=="photo" || Result.Kind=="gallery"?0:2;
+                    Result.Variant=Result.Kind=="text"?alignment.SelectedIndex:0;
+                    if(Result.Kind!="text") Result.GlassInk=false;
+                    if(Result.Kind!="text" && opacity.Value==0) opacity.Value=100;
+                    Result.Theme=Result.Kind=="photo" || Result.Kind=="gallery" || Result.Kind=="gif"?0:2;
                     Result.Interval=Result.Kind=="gallery"?(int)interval.Value:0;
                     Setup();
                 };
@@ -140,7 +144,8 @@ namespace WinWid
             title.TextChanged+=delegate { UpdateDraft(); };
             content.TextChanged+=delegate { UpdateDraft(); };
             theme.SelectedIndexChanged+=delegate {
-                if(!switching && Result.Kind!="photo" && Result.Kind!="gallery") Result.Background=null;
+                if(!switching && (Result.Kind=="quote" || Result.Kind=="text")) Result.Foreground=theme.SelectedIndex==5?0xFFFFFF:0x242528;
+                if(!switching && Result.Kind!="gif" && Result.Kind!="photo" && Result.Kind!="gallery") Result.Background=null;
                 UpdateDraft();
             };
             deadline.ValueChanged+=delegate { UpdateDraft(); };
@@ -164,7 +169,7 @@ namespace WinWid
             if (legacy) feedback.Text="Scripts are paused. Replace the source with a supported template.";
             timer.Tick+=delegate {
                 if(Result.Kind=="media") Playback.Update(0,Result.Variant==3);
-                timer.Interval=Result.Kind=="media" && Result.Marquee?40:1000;
+                timer.Interval=Result.Animated?40:Result.Kind=="media" && Result.Marquee?40:1000;
                 preview.Pulse();
             };
             timer.Start();
@@ -207,7 +212,8 @@ namespace WinWid
                     g.DrawPath(pen,shape);
             }
         }
-        ComboBox style,effect;
+        ComboBox style,effect,family,alignment;
+        ActionButton transparent,glassInk;
         NumericUpDown opacity;
         Label typeface;
         ActionButton gradient;
@@ -265,6 +271,27 @@ namespace WinWid
             typeface=Ui.Label(this,Ui.Typeface,517,345,165,41,15,true);
             themeLabel.SetBounds(516,321,161,24);
             theme.SetBounds(526,356,148,30);
+            family=Choice("Font family",526,148,Widget.Fonts,Result.Family,i=>Result.Family=i);
+            family.DropDownWidth=200;
+            alignment=new ComboBox {DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="Text alignment",
+                Bounds=new Rectangle(169,411,102,28)};
+            alignment.Items.AddRange(new[]{"Center","Left","Right"});
+            alignment.SelectedIndex=Result.Kind=="text"?Result.Variant:0;
+            alignment.SelectedIndexChanged+=delegate{Result.Variant=alignment.SelectedIndex;UpdateDraft();};
+            Controls.Add(alignment);
+            transparent=Ui.Button(this,"Transparent",815,408,136,32,delegate {
+                opacity.Value=opacity.Value==0?100:0;
+                if(!Result.Foreground.HasValue) Result.Foreground=opacity.Value==0?0xFFFFFF:0x242528;
+                else if(opacity.Value!=0 && Result.Foreground==0xFFFFFF && Result.Theme!=5 && !Result.Background.HasValue)
+                    Result.Foreground=null;
+                UpdateDraft();
+            });
+            transparent.Font=Ui.Font(13,true);
+            glassInk=Ui.Button(this,"Glass ink",676,284,91,32,delegate {
+                Result.GlassInk=!Result.GlassInk;
+                UpdateDraft();
+            });
+            glassInk.Font=Ui.Font(13,true);
             style=Choice("Font style",710,112,Widget.Styles,Result.Style,i=>Result.Style=i);
             scale=Number("Text size (%)",858,356,82,60,160,Result.Scale==0?100:Result.Scale,i=>Result.Scale=i);
             fontFields.Add(scale);
@@ -290,21 +317,27 @@ namespace WinWid
             ink=ColorChoice(666,"Text color",()=>Result.Foreground,c=>Result.Foreground=c);
             borderInk=ColorChoice(814,"Border color",()=>Result.BorderColor,c=>Result.BorderColor=c);
             Ui.Label(this,"Finish",516,497,128,23,13,true);
-            effect=new ComboBox { DropDownStyle=ComboBoxStyle.DropDownList, Bounds=new Rectangle(526,529,123,28),
+            effect=new ComboBox { DropDownStyle=ComboBoxStyle.DropDownList, Bounds=new Rectangle(524,529,140,28), DropDownWidth=172,
                 AccessibleName="Background finish" };
-            effect.Items.AddRange(new[]{"Solid","Gradient","Glass"});
+            effect.Items.AddRange(Widget.Finishes);
             effect.SelectedIndex=Result.Effect;
             Controls.Add(effect);
-            opacity=Number("Opacity (%)",675,532,120,0,100,Result.Opacity??(Result.Kind=="clock" && !Result.Background.HasValue?85:100),i=>Result.Opacity=i);
+            opacity=Number("Opacity (%)",687,532,108,0,100,Result.Opacity??(Result.Kind=="clock" && !Result.Background.HasValue?85:100),i=>Result.Opacity=i);
             opacity.Increment=5;
             gradient=ColorChoice(814,"Gradient end color",()=>Result.Gradient??0x7958ED,c=>Result.Gradient=c);
             gradient.Top=517;
             effect.SelectedIndexChanged+=delegate {
                 Result.Effect=effect.SelectedIndex;
-                if(Result.Effect==2 && opacity.Value==100) opacity.Value=65;
+                if(opacity.Value==100) {
+                    if(Result.Effect==2) opacity.Value=65;
+                    else if(Result.Effect==4 || Result.Effect==6) opacity.Value=85;
+                }
                 UpdateDraft();
             };
             Ui.Button(this,"Reset style",834,83,117,35,delegate {
+                Result.GlassInk=false;
+                family.SelectedIndex=0;
+                if(Result.Kind=="text") alignment.SelectedIndex=0;
                 style.SelectedIndex=0;
                 effect.SelectedIndex=0;
                 opacity.Value=Result.Kind=="clock"?85:100;
@@ -324,36 +357,44 @@ namespace WinWid
             string k=Result.Kind;
             bool gallery=k=="gallery";
             interval.Visible=every.Visible=gallery;
-            choose.Text=gallery?"Manage photos…":"Choose image…";
-            bool photo=k=="photo" || gallery, html=k=="html", paper=k=="text" || k=="note";
+            choose.Text=k=="gif"?"Choose GIF…":gallery?"Manage photos…":"Choose image…";
+            bool photo=k=="photo" || k=="gif" || gallery, html=k=="html", paper=k=="text" || k=="note" || k=="quote";
             content.Visible=html || paper;
             deadline.Visible=k=="countdown";
             choose.Visible=photo;
-            values.Visible=k=="text" || html;
+            values.Visible=k=="text" || k=="quote" || html;
             photoInfo.Visible=photo;
             foreach(var button in presets) button.Visible=!(photo || html || paper || k=="countdown" || k=="pomodoro");
             help.Visible=!(html || paper || gallery);
             help.SetBounds(27,k=="pomodoro"?515:497,445,k=="pomodoro"?32:64);
-            typography.Text=photo?"Photo frame":"Typography";
+            typography.Width=k=="text"?125:244;
+            typography.Text=k=="gif"?"Animation":photo?"Photo frame":"Typography";
             isPhoto=photo;
             foreach(var c in fontFields) c.Visible=!photo;
+            bool text=k=="text";
+            glassInk.Visible=family.Visible=alignment.Visible=transparent.Visible=text;
+            fontFields[0].Visible=text;
+            themeLabel.Visible=!text;
+            theme.SetBounds(text?793:526,text?288:356,148,30);
             ink.Visible=!photo;
             borderInk.Left=photo?741:814;
             background.Width=borderInk.Width=photo?210:137;
             themeLabel.Text=photo?"Image fit":paper?"Color preset":"Font";
             typeface.Visible=!photo && !paper;
             themeLabel.Top=321;
-            theme.Top=356;
-            caption.Width=k=="pomodoro"?415:180;
-            caption.Text=k=="pomodoro"?"Session length in minutes" : gallery ? "Slide show" : k=="note" ? "One item per line" : photo ? "Picture" : html ? "Template" : paper ? "Content" : k=="countdown" ? "Target date" : "Quick sizes";
+            theme.AccessibleName=text?"Text color preset":"Color or photo fit";
+            caption.Width=k=="pomodoro"?415:text?116:180;
+            caption.Text=k=="pomodoro"?"Session length in minutes" : gallery ? "Slide show" : k=="note" ? "One item per line" : k=="gif" ? "Animated GIF" : photo ? "Picture" : html ? "Template" : paper ? "Content" : k=="countdown" ? "Target date" : "Quick sizes";
             content.Font=Ui.Font(html?14:16);
             content.MaxLength=html ? 65536 : 500;
-            content.Text=photo ? "" : Result.Content.Replace("\r\n","\n").Replace("\n","\r\n");
+            content.Text=photo || k=="folder" ? "" : Result.Content.Replace("\r\n","\n").Replace("\n","\r\n");
             theme.Visible=paper || photo;
             theme.Items.Clear();
             theme.Items.AddRange(photo ? new[]{"Fill & crop","Fit inside"} : Faces.Themes);
             theme.SelectedIndex=Result.Theme;
-            help.Text=photo ? "Fill crops the edges to cover the frame. Fit shows the full image. Exported widgets include a copy of your photo." :
+            help.Text=k=="controls" ? "Click Wi-Fi or Bluetooth to change radio state. Do not disturb opens Notifications. The battery bar opens power settings." :
+                k=="charge" ? "Shows battery level and charging status. Click the bar to open Windows power settings." :
+                k=="folder" ? "Pinned desktop icons hide until unpinned. Hover and click the title to rename the holder. Exports omit file paths." : k=="gif" ? "Choose a local animated GIF up to 8 MiB, 960 px per side, 160 frames and 16 million total pixels. The animation loops automatically." : photo ? "Fill crops the edges to cover the frame. Fit shows the full image. Exported widgets include a copy of your photo." :
                 html ? "Use main with h1, p or small. Inline styles accept hex colors, pixel sizes and font weight. Scripts and links are disabled." :
                 k=="text" ? "Use Insert live value to add the time, date, calendar progress, memory usage or battery level at the cursor." :
                 k=="note" ? "The preview shows how much text fits. Increase the height for longer notes." :
@@ -373,7 +414,7 @@ namespace WinWid
 
         internal void LoadPhoto(string file)
         {
-            Result.Content=WidgetStore.ReadPhoto(file);
+            Result.Content=Result.Kind=="gif"?WidgetStore.ReadGif(file):WidgetStore.ReadPhoto(file);
             UpdateDraft();
         }
 
@@ -394,7 +435,8 @@ namespace WinWid
                     if(dialog.ShowDialog(this)==DialogResult.OK) SetGallery(dialog.Value);
                 return;
             }
-            using(var file=new OpenFileDialog { Title="Choose a photo",Filter="Images|*.png;*.jpg;*.jpeg", RestoreDirectory=true }) {
+            bool gif=Result.Kind=="gif";
+            using(var file=new OpenFileDialog { Title=gif?"Choose an animated GIF":"Choose a photo",Filter=gif?"Animated GIF|*.gif":"Images|*.png;*.jpg;*.jpeg", RestoreDirectory=true }) {
                 if(file.ShowDialog(this)!=DialogResult.OK) return;
                 try { LoadPhoto(file.FileName); } catch(Exception e) { Ui.Alert(e); }
             }
@@ -432,10 +474,10 @@ namespace WinWid
             Result.Height=(int)height.Value;
             Result.Theme=theme.SelectedIndex;
             if (Result.Kind=="countdown") Result.Content=deadline.Value.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
-            else if (Result.Kind=="text" || Result.Kind=="note" || Result.Kind=="html")
+            else if (Result.Kind=="quote" || Result.Kind=="text" || Result.Kind=="note" || Result.Kind=="html")
                 Result.Content=content.Text.Replace("\r\n","\n");
             bool picture=Result.Kind=="photo";
-            photoInfo.Text=Result.Kind=="gallery"?(Result.Content.Length==0?"Select 2 to 10 local PNG or JPEG images.":Result.Slides.Length+" photos included. Add, remove or reorder them.") : picture ? (Result.Content.Length==0 ? "Choose a local PNG or JPEG up to 20 MiB." :
+            photoInfo.Text=Result.Kind=="gif"?(Result.Animated?"Animation included. Choose another GIF to replace it.":"Choose a local animated GIF."):Result.Kind=="gallery"?(Result.Content.Length==0?"Select 2 to 10 local PNG or JPEG images.":Result.Slides.Length+" photos included. Add, remove or reorder them.") : picture ? (Result.Content.Length==0 ? "Choose a local PNG or JPEG up to 20 MiB." :
                 "Photo attached. A copy is saved with your widget.") : "";
             summary.Text=Result.Category+"     /     "+Result.Width+" × "+Result.Height+" px";
             foreach(var button in presets) {
@@ -461,9 +503,14 @@ namespace WinWid
             background.Text=Swatch("Fill",Result.Background);
             ink.Text=Swatch("Text",Result.Foreground);
             borderInk.Text=Swatch("Edge",Result.BorderColor);
+            glassInk.Selected=Result.GlassInk;
+            glassInk.Invalidate();
+            transparent.Selected=Result.Opacity==0;
+            transparent.Invalidate();
             preview.Period=Result.Period;
-            gradient.Visible=Result.Effect==1;
-            gradient.Text=Swatch("End",Result.Gradient??0x7958ED);
+            gradient.Visible=Result.Effect==1 || Result.Effect>=Widget.FirstMaterial;
+            gradient.AccessibleName=Result.Effect==1?"Gradient end color":"Material accent color";
+            gradient.Text=Swatch(Result.Effect==1?"End":"Tint",Result.Gradient??0x7958ED);
             gradient.Swatch=Faces.Rgb(Result.Gradient??0x7958ED);
             preview.ResetFrame();
         }

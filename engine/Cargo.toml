@@ -1,6 +1,6 @@
 [package]
 name = "winwid_engine"
-version = "0.14.0"
+version = "0.22.0"
 edition = "2024"
 publish = false
 
@@ -11,10 +11,11 @@ crate-type = ["cdylib"]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
-image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif"] }
 base64 = "0.22"
+gif = "0.14"
 windows = { version = "0.58", features = [
-    "Foundation", "Media_Control", "Storage_Streams", "Win32_System_WinRT",
+    "Foundation", "Foundation_Collections", "Devices_Radios", "Foundation_Numerics", "Media_Control", "Storage_Streams", "Win32_System_WinRT",
     "Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11",
     "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_DirectComposition",
     "Win32_Graphics_Direct2D_Common", "Win32_System_Power", "Win32_System_SystemInformation", "Win32_System_Threading"

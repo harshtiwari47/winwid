@@ -82,27 +82,174 @@ namespace WinWid
             return Enumerable.Range(0,grid.GetChildCount()).Select(grid.GetChild).FirstOrDefault(a=>a.Name==name);
         }
 
+        static void TestFileHolder(WidgetHost host,string directory)
+        {
+            Directory.CreateDirectory(directory);
+            string file=Path.Combine(directory,"Project brief & notes.txt");
+            File.WriteAllText(file,"original");
+            string other=Path.Combine(directory,"Ideas.md");
+            File.WriteAllText(other,"test");
+            Check(Widget.Gallery().All(w=>!string.IsNullOrEmpty(Manager.SectionIcon(w.Function))),"every gallery section has an icon");
+            var folder=Widget.Gallery().First(w=>w.Kind=="folder");
+            using(var editor=new Studio(folder.Copy(),false)) {
+                editor.Show(host.Manager);
+                Wait(90);
+                Shot(editor,"folder-editor");
+                editor.Close();
+            }
+            Check(host.Change(null,folder),"add file holder");
+            var target=host.Session(folder).Holder;
+            Check(target!=null && target.AllowDrop && target.Visible && Desktop.Above(target.Handle,
+                Desktop.GetParent(Desktop.Discover(false).View)),"desktop file drop target");
+            var data=new DataObject();
+            data.SetData(DataFormats.FileDrop,false,new[]{file,other,directory,file});
+            var move=new DragEventArgs(data,0,0,0,DragDropEffects.Move,DragDropEffects.None);
+            var drag=new DragEventArgs(data,0,0,0,DragDropEffects.All|DragDropEffects.Link,DragDropEffects.None);
+            var flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+            typeof(Control).GetMethod("OnDragDrop",flags).Invoke(target,new object[]{move});
+            Check(move.Effect==DragDropEffects.None && folder.Content=="","move-only drops refused");
+            typeof(Control).GetMethod("OnDragDrop",flags).Invoke(target,new object[]{drag});
+            Wait(340);
+            Check(drag.Effect==DragDropEffects.Link && FilePins.Paths(folder.Content).Length==3 &&
+                File.ReadAllText(file)=="original","drop pins unique files and folders without moving them");
+            var tray=target.Tray;
+            Check(tray!=null && tray.Visible && folder.Lift==1 && tray.Opacity>.95,"file tray opens and finishes animating");
+            Button(tray,"Rename folder").PerformClick();
+            var rename=tray.Controls.OfType<TextBox>().Single();
+            Check(rename.Visible && rename.Text==folder.Name,"inline folder name");
+            rename.Text="Projects";
+            Button(tray,"Done").PerformClick();
+            Check(folder.Name=="Projects" && !rename.Visible,"save folder name");
+            Shot(tray,"file-tray");
+            using(var menu=new ExplorerMenu(tray.Handle,file))
+                Check(menu.Count>0,"Windows supplies a file context menu");
+            int point=(85<<16)|57;
+            foreach(int message in new[]{0x201,0x202,0x203,0x202})
+                SendMessage(tray.Handle,message,(IntPtr)1,(IntPtr)point);
+            Check(tray.Editing,"double-click enters pin editor");
+            Shot(tray,"file-edit");
+            Check(((string[])FilePins.Transfer(file).GetData(DataFormats.FileDrop,false)).Single()==file,"file drag-out payload");
+            tray.Change(0,1);
+            tray.Change(1,0);
+            var reloaded=new WidgetStore(Path.Combine(directory,"widgets.json"));
+            var saved=reloaded.Load("").Single(w=>w.Kind=="folder");
+            Check(saved.Name=="Projects","folder name survives restart");
+            Check(saved.Content==other+"\n"+directory && File.ReadAllText(file)=="original","reorder and unpin persist and preserve originals");
+            WidgetStore.Export(Path.Combine(directory,"files.winwid"),saved);
+            WidgetStore.ExportWorkspace(Path.Combine(directory,"local.winwid-backup"),reloaded.State);
+            Check(WidgetStore.Import(Path.Combine(directory,"files.winwid")).Content=="" &&
+                !File.ReadAllText(Path.Combine(directory,"local.winwid-backup")).Contains("Ideas.md"),"portable exports omit pinned paths");
+            target.Pin(new[]{file,Path.GetFullPath("README.md"),Path.GetFullPath("LICENSE"),
+                Path.GetFullPath("CONTRIBUTING.md"),Path.GetFullPath("assets/icons.svg")});
+            Check(tray.Height>300 && Button(tray,"Next files").Enabled,"multi-page tray expands");
+            Button(tray,"Done").PerformClick();
+            Shot(tray,"file-pages");
+            Button(tray,"Next files").PerformClick();
+            Check(Button(tray,"Previous files").Enabled,"browse later pins");
+            target.Collapse();
+            Check(tray.IsDisposed && folder.Lift==0 && host.Change(folder,null) && target.IsDisposed,"file holder cleanup");
+            foreach(string path in new[]{file,other,Path.Combine(directory,"local.winwid-backup"),Path.Combine(directory,"files.winwid")}) File.Delete(path);
+        }
+
         static void TestWidgetHeader(Manager manager)
         {
             var tabs=manager.Controls.OfType<ActionButton>().Where(b=>b.Tab).OrderBy(b=>b.Left).ToArray();
-            Check(tabs.Length==2 && tabs[0].Text=="Gallery" && tabs[1].Text.StartsWith("On desktop"),
-                "only gallery and desktop tabs");
+            Check(tabs.Length==3 && tabs[0].Text=="Gallery" && tabs[1].Text=="My widgets" && tabs[2].Text.StartsWith("On desktop"),
+                "gallery, personal and desktop tabs");
             var original=manager.Size;
-            foreach(int width in new[]{834,855,902,925,1010}) {
+            foreach(int width in new[]{834,855,902,925,994,995,1010,1100,1170}) {
                 manager.ClientSize=new Size(width,640);
-                Check(tabs[1].Right<=Button(manager,"Import").Left,"widget header fits at "+width);
+                var buttons=new[]{tabs[2],Button(manager,"Import"),Button(manager,"Settings"),
+                    Button(manager,"Arrange all"),Button(manager,"Create widget")};
+                Check(buttons.Zip(buttons.Skip(1),(a,b)=>a.Right<=b.Left).All(ok=>ok) &&
+                    buttons.Last().Right<=width,"widget header fits at "+width);
                 if(width==834) { Wait(90); Shot(manager,"gallery-small"); }
             }
             manager.Size=original;
             tabs[1].PerformClick();
-            Check(tabs[1].Selected && !tabs[0].Selected,"open desktop widgets");
+            Check(tabs[1].Selected && Button(manager,"＋  New category").Visible,"personal library");
+            tabs[2].PerformClick();
+            Check(tabs[2].Selected && !tabs[0].Selected,"open desktop widgets");
             tabs[0].PerformClick();
             Check(tabs[0].Selected && !tabs[1].Selected,"return to widget gallery");
             Wait(90);
         }
 
+        static void DragWidget(Editor editor,int x,int y,int dx,int dy)
+        {
+            SendMessage(editor.Handle,0x201,(IntPtr)1,(IntPtr)((y<<16)|x));
+            SendMessage(editor.Handle,0x200,(IntPtr)1,(IntPtr)(((y+dy)<<16)|(x+dx)));
+            SendMessage(editor.Handle,0x202,IntPtr.Zero,(IntPtr)((y<<16)|x));
+        }
+
+        static void TestArrangeAll(WidgetHost host,string directory)
+        {
+            string path=Path.Combine(directory,"widgets.json");
+            var manager=host.Manager;
+            Button(manager,"Arrange all").PerformClick();
+            Wait(130);
+            var bar=host.ActiveLayout;
+            Check(bar!=null && bar.Editors.Count==5 && bar.Editors.All(e=>e.Visible) &&
+                !manager.Visible && host.Items.All(w=>host.Session(w).Surface==null && host.Session(w).Controls==null),
+                "one button unlocks all five widgets and suspends live controls");
+            var before=host.Items.Select(w=>w.Bounds).ToArray();
+            var file=File.ReadAllBytes(path);
+            var area=Screen.PrimaryScreen.WorkingArea;
+            var a=bar.Editors[0];
+            var b=bar.Editors[1];
+            a.Bounds=Placement.At(area,a.Size,50,120);
+            b.Bounds=a.Bounds;
+            bar.Controls.OfType<ComboBox>().Single().SelectedIndex=1;
+            bar.Cycle(-1);
+            Check(bar.Controls.OfType<ComboBox>().Single().SelectedIndex==0,"select an obscured widget");
+            DragWidget(a,90,56,30,25);
+            DragWidget(b,b.Width-4,b.Height/2,33,18);
+            Check(a.Left==area.Left+80 && a.Top==area.Top+145 && b.Width==a.Width+33 && b.Height==a.Height,
+                "drag one preview and resize another independently");
+            Shot(bar,"arrange-all");
+            host.OpenManager();
+            Wait(1150);
+            Check(host.ActiveLayout==bar && !manager.Visible && file.SequenceEqual(File.ReadAllBytes(path)) &&
+                host.Items.All(w=>host.Session(w).Surface==null),"editing survives host ticks without writing drafts");
+            Button(bar,"Cancel").PerformClick();
+            Wait(110);
+            Check(host.ActiveLayout==null && manager.Visible && bar.Editors.All(e=>e.IsDisposed) &&
+                before.SequenceEqual(host.Items.Select(w=>w.Bounds)) && host.Items.All(w=>host.Session(w).Surface!=null) &&
+                host.Session(host.Items[2]).Controls!=null && file.SequenceEqual(File.ReadAllBytes(path)),
+                "cancel restores bounds, windows, controls and workspace");
+            Button(manager,"Arrange all").PerformClick();
+            Wait(130);
+            bar=host.ActiveLayout;
+            var expectedA=Placement.At(area,new Size(278,157),42,127);
+            var expectedB=Placement.At(area,new Size(310,160),350,128);
+            bar.Editors[1].Bounds=expectedA;
+            bar.Editors[2].Bounds=expectedB;
+            DragWidget(bar.Editors[1],275,153,13,11);
+            expectedA.Size=new Size(291,168);
+            Button(bar,"Save layout").PerformClick();
+            Wait(140);
+            var stored=new WidgetStore(path).Load("");
+            Check(host.ActiveLayout==null && manager.Visible && stored[1].Bounds==expectedA &&
+                stored[2].Bounds==expectedB && stored[0].Bounds==before[0] &&
+                host.Session(host.Items[1]).Displayed==expectedA && host.Session(host.Items[2]).Controls!=null &&
+                stored.Select(w=>w.Id).SequenceEqual(host.Items.Select(w=>w.Id)),
+                "save layout persists multiple changes and restores live controls");
+        }
+
         static void TestInteraction(WidgetHost host,string directory)
         {
+            var loop=WidgetStore.Import(Path.GetFullPath("assets/bloom.gif"));
+            loop.Personal=true;
+            host.Manager.Add(loop);
+            var clip=loop.AnimationClip;
+            int before=clip.Shown;
+            Wait(340);
+            Check(before>=0 && clip.Shown!=before && host.Session(loop).Surface!=null,"animated desktop surface advances");
+            Button(host.Manager,"My widgets").PerformClick();
+            Check(CardButton(host.Manager,"Position My GIF")!=null,"custom desktop GIF in My widgets");
+            var restoredLoop=new WidgetStore(Path.Combine(directory,"widgets.json")).Load("").Last();
+            Check(restoredLoop.Personal && restoredLoop.Animated && restoredLoop.Content==loop.Content,"GIF survives restart");
+            host.Change(loop,null);
             var counter=Widget.Gallery().Single(w=>w.Kind=="counter");
             host.Manager.Add(counter);
             var controls=host.Session(counter).Controls;
@@ -255,16 +402,33 @@ namespace WinWid
 
         static void TestCategories(WidgetHost host)
         {
+            host.OpenManager();
+            Wait(150);
             var manager=host.Manager;
-            Button(manager,"System").PerformClick();
+            foreach(var name in Widget.Packs.Skip(Widget.MaterialPackOffset)) {
+                manager.ApplyFilters(null,name);
+                int actions=name=="Glassmorphism"?16:10;
+                Check(manager.Controls.OfType<GalleryPanel>().Single().AccessibilityObject.GetChildCount()==actions,"filter "+name);
+            }
+            manager.ApplyFilters("Files","Glassmorphism");
+            Check(CardButton(manager,"Add Glass folder")!=null && CardButton(manager,"Add Blue folder")!=null &&
+                CardButton(manager,"Add Plum folder")!=null && CardButton(manager,"Add Afterglow")==null,"file holder filters");
+            manager.ApplyFilters("Clocks","Glassmorphism");
+            Check(CardButton(manager,"Add Twilight focus")!=null && CardButton(manager,"Add Afterglow")!=null &&
+                CardButton(manager,"Add Violet week")==null,"combine function and style");
+            Shot(manager,"filter");
+            manager.ApplyFilters("System",null);
             Wait(1350);
             int load;
             Check(int.TryParse(Engine.Expand("{cpu}",DateTime.Now).TrimEnd('%'),out load) &&
                 load>=0 && load<=100 && CardButton(manager,"Add CPU usage")!=null,"live CPU sample in System");
             Shot(manager,"system");
-            Button(manager,"Minimalistic").PerformClick();
+            manager.ApplyFilters(null,"Minimalistic");
             Check(CardButton(manager,"Add Quiet hours")!=null && CardButton(manager,"Add CPU usage")==null,"category filter");
             Shot(manager,"minimal");
+            manager.ApplyFilters(null,null);
+            Button(manager,"My widgets").PerformClick();
+            Check(Button(manager,"New category").CanSelect,"category action ready");
             manager.BeginInvoke(new Action(delegate {
                 var dialog=Application.OpenForms.Cast<Form>().Single(f=>f.Text=="WinWid");
                 dialog.Controls.OfType<ComboBox>().Single().Text="Focus";
@@ -309,7 +473,9 @@ namespace WinWid
             host.EditLibrary("Focus","Study",null,null);
             Check(host.Catalog.Library.Single().Pack=="Study","rename personal category");
             manager.ShowPage(false);
-            Button(manager,"All widgets").PerformClick();
+            Button(manager,"My widgets").PerformClick();
+            Check(CardButton(manager,"Add Study time")!=null && CardButton(manager,"Add First light")==null,
+                "custom library excludes templates");
             var old=manager.ClientSize;
             manager.ClientSize=new Size(850,625);
             for(int i=1;i<128;i++) {
@@ -366,8 +532,82 @@ namespace WinWid
                         ScrollBenchmark(host.Manager);
                         return 0;
                     }
+                    Wait(1120);
+                    Check(Button(host.Manager,"Filter by style").Visible && Button(host.Manager,"Filter by function").Visible,
+                        "independent style and function filters");
+                    using(var studio=new Studio(null,false)) {
+                        studio.Show(host.Manager);
+                        studio.Controls.OfType<ComboBox>().Single(c=>c.AccessibleName=="Widget type").SelectedIndex=4;
+                        studio.LoadPhoto(Path.GetFullPath("assets/tide.gif"));
+                        Wait(140);
+                        Check(studio.Result.Animated,"animated GIF picker");
+                        Shot(studio,"gif-editor");
+                        studio.Close();
+                    }
+                    if(host.Manager.WindowState==FormWindowState.Minimized) host.OpenManager();
+                    host.Manager.Controls.OfType<GalleryPanel>().Single().AutoScrollPosition=Point.Empty;
+                    Wait(550);
+                    host.Manager.Pulse();
+                    Wait(80);
                     Shot(host.Manager,"gallery");
+                    var radios=System.Threading.Tasks.Task.Run(()=>Engine.Radios()).Result;
+                    Console.WriteLine("Radio states "+radios[0]+" "+radios[1]);
+                    Check(radios.Length==3 && radios[0]<=2 && radios[1]<=2,"read-only radio states");
+                    using(var panel=Faces.Render(Widget.Gallery().First(w=>w.Kind=="controls"),new Size(392,240),DateTime.Now,false))
+                        panel.Save("bin/controls.png",ImageFormat.Png);
+                    var initial=host.Manager.ClientSize;
+                    host.Manager.ClientSize=new Size(1900,930);
+                    Wait(600);
+                    Shot(host.Manager,"gallery-wide");
+                    host.Manager.ClientSize=initial;
                     TestWidgetHeader(host.Manager);
+                    TestFileHolder(host,directory);
+                    using(var editor=new Studio(null,false)) {
+                        editor.Show(host.Manager);
+                        Button(editor,"Transparent").PerformClick();
+                        editor.Controls.OfType<ComboBox>().Single(c=>c.AccessibleName=="Font family").SelectedIndex=1;
+                        editor.Controls.OfType<ComboBox>().Single(c=>c.AccessibleName=="Text alignment").SelectedIndex=2;
+                        Check(editor.Result.Opacity==0 && editor.Result.Family==1 && editor.Result.Variant==2,
+                            "transparent text, custom font and right alignment");
+                        var fields=editor.Controls.OfType<ComboBox>().Where(c=>c.Visible).ToArray();
+                        Check(fields.All(c=>fields.All(b=>b==c || !Rectangle.Inflate(c.Bounds,9,6).IntersectsWith(b.Bounds))),
+                            "typography controls have separate bounds");
+                        Shot(editor,"clear-text");
+                        editor.Close();
+                    }
+                    using(var editor=new Studio(Widget.Gallery().Single(x=>x.Name=="Glass hello"),false)) {
+                        editor.Show(host.Manager);
+                        Wait(100);
+                        Shot(editor,"hello-editor");
+                        editor.Close();
+                    }
+                    Check(Button(host.Manager,"Wallpapers").Visible,"wallpapers entry");
+                    using(var picker=new WallpaperPicker(host)) {
+                        picker.Show(host.Manager);
+                        Wait(240);
+                        Shot(picker,"wallpapers");
+                        foreach(int id in new[]{1,2,3}) {
+                            host.SetWallpaper(id);
+                            Wait(220);
+                            var paper=host.WallpaperSurface;
+                            var desktop=Desktop.Discover(false);
+                            Check(paper!=null && desktop.Contains(paper.Handle) &&
+                                Desktop.Above(host.Session(host.Items[0]).Surface.Handle,paper.Handle),"wallpaper behind widget "+id);
+                            var saved=new WidgetStore(Path.Combine(directory,"widgets.json"));
+                            saved.Load("");
+                            Check(saved.State.Wallpaper==id,"persistent wallpaper "+id);
+                            host.MovePointer(new Point(250,180));
+                            if(id==1) {
+                                host.SetWallpaper(1,true);
+                                saved.Load("");
+                                Check(saved.State.FitNexus,"optional fitting persists");
+                                host.SetWallpaper(1,false);
+                            }
+                        }
+                        host.SetWallpaper(0);
+                        Check(host.WallpaperSurface==null && host.Catalog.Wallpaper==0,"restore original wallpaper");
+                        picker.Close();
+                    }
                     host.Manager.BeginInvoke(new Action(delegate {
                         var settings=Application.OpenForms.Cast<Form>().Single(f=>f.Text=="WinWid settings");
                         Shot(settings,"settings");
@@ -384,6 +624,13 @@ namespace WinWid
                             .Single(c=>c.Text=="Corner radius (px)").Bounds),"radius and Auto do not overlap");
                         clock.Controls.OfType<ComboBox>().Single(n=>n.AccessibleName=="Background finish").SelectedIndex=2;
                         Check(clock.Result.Effect==2,"live glass style");
+                        var finish=clock.Controls.OfType<ComboBox>().Single(n=>n.AccessibleName=="Background finish");
+                        foreach(string name in Widget.Packs.Skip(Widget.MaterialPackOffset)) {
+                            finish.SelectedItem=name;
+                            Check(clock.Result.Effect==Array.IndexOf(Widget.Finishes,name) &&
+                                Button(clock,"Material accent color").Visible,"editor finish "+name);
+                        }
+                        Shot(clock,"materials-editor");
                         radius.Value=0;
                         Check(clock.Result.Radius==0 && radius.Enabled,"directly enter square corners");
                         Button(clock,"Auto radius").PerformClick();
@@ -392,7 +639,7 @@ namespace WinWid
                     }
                     var grid=host.Manager.Controls.OfType<GalleryPanel>().Single();
                     Check(grid.Controls.Count==0,"gallery renders without per-card child windows");
-                    var add=CardButton(host.Manager,"Add Counter");
+                    var add=CardButton(host.Manager,"Add First light");
                     var p=add.Bounds;
                     Check(p.Width>=32 && grid.AccessibilityObject.HitTest(p.Left+12,p.Top+12).Name==add.Name,
                         "add action matches its painted target");
@@ -418,6 +665,7 @@ namespace WinWid
                         shell.Contains(host.Session(w).Surface.Handle)), "5 simultaneous desktop surfaces");
                     Check(host.Items.Last().Template.lines.Length==2,"validated markup");
                     Shot(host.Manager,"desktop");
+                    TestArrangeAll(host,directory);
                     TestPosition(host, expected);
                     var replacement = custom.Copy();
                     replacement.Content = "Hello";
@@ -483,6 +731,8 @@ namespace WinWid
                     Check(restored.Session(restored.Items.Last()).Surface != null, "template reloaded");
                     foreach (var item in restored.Items.ToArray()) restored.Change(item,null);
                     Check(restored.Items.Count == 0,"remove last widget");
+                    restored.OpenManager();
+                    Check(!Button(restored.Manager,"Arrange all").Enabled,"empty desktop disables Arrange all");
                 }
                 using (var empty = new WidgetHost(directory))
                     Check(empty.Items.Count == 0,"empty desktop survives restart");

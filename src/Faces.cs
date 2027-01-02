@@ -38,12 +38,12 @@ namespace WinWid
 
         internal static Rectangle Done(Size size) { return new Rectangle(size.Width-112,14,82,36); }
 
-        internal static Bitmap Render(Widget w, Size size, DateTime now, bool editing, bool separateButtons=false)
+        internal static Bitmap Render(Widget w, Size size, DateTime now, bool editing)
         {
             var frame = new Bitmap(size.Width,size.Height,PixelFormat.Format32bppPArgb);
             try {
                 PaintFrame(frame,w,size,now,editing);
-                if(w.Interactive && !separateButtons) using(var g=Graphics.FromImage(frame)) Buttons(g,w,size);
+                if(w.Interactive) using(var g=Graphics.FromImage(frame)) Buttons(g,w,size);
             }
             catch { frame.Dispose(); throw; }
             return frame;
@@ -99,7 +99,7 @@ namespace WinWid
                 switch (w.Kind)
                 {
                     case "html": return layout==null?Ink:ColorTranslator.FromHtml(layout.background);
-                    case "note": case "text": return Papers[w.Theme];
+                    case "quote": case "note": case "text": return Papers[w.Theme];
                     case "clock": return Color.FromArgb(218,23,26,33);
                     case "calendar": return Color.White;
                     case "year": return Hex("153F36");
@@ -122,6 +122,7 @@ namespace WinWid
             {
                 Color fill=Paper();
                 int alpha=opaque?255:w.Opacity.HasValue?(w.Opacity.Value*255+50)/100:fill.A;
+                if(w.Effect>=Widget.FirstMaterial) return MaterialBrush(opaque?1f:(w.Opacity??100)/100f);
                 if(w.Effect==0) return new SolidBrush(Color.FromArgb(alpha,fill));
                 if(w.Effect==1)
                     return new LinearGradientBrush(new RectangleF(0,0,W,H),Color.FromArgb(alpha,fill),
@@ -133,6 +134,7 @@ namespace WinWid
 
             internal void Draw()
             {
+                if (w.Kind=="folder") { FileFolder(); return; }
                 if (w.Kind=="html") {
                     try { layout=w.Template; } catch(System.IO.InvalidDataException) { layout=null; }
                 }
@@ -146,13 +148,15 @@ namespace WinWid
                     g.PixelOffsetMode=PixelOffsetMode.Half;
                     if(w.Kind=="gallery") {
                         Slideshow(path);
-                    } else if(w.Kind=="photo" && !string.IsNullOrEmpty(w.Content)) {
+                    } else if((w.Kind=="photo" || w.Kind=="gif") && !string.IsNullOrEmpty(w.Content)) {
                         Photo(path);
                     } else {
                         using(var brush=BackgroundBrush()) g.FillPath(brush,path);
+                        if(w.Effect==5) Stitching();
                         g.SetClip(path);
-                        switch(w.Kind)
+                        if(w.Effect<Widget.FirstMaterial || !MaterialFace()) switch(w.Kind)
                         {
+                            case "controls": case "charge": QuickPanel.Paint(g,w,new Size((int)W,(int)H)); break;
                             case "dial": Dial(); break;
                             case "pet": case "room": case "media": case "counter": case "water": case "stopwatch": case "pomodoro": case "note": InteractiveFace(); break;
                             case "clock": Clock(); break;
@@ -164,7 +168,8 @@ namespace WinWid
                             case "world": World(); break;
                             case "day": Day(); break;
                             case "cpu": case "memory": case "battery": Meter(); break;
-                            case "photo": PhotoPlaceholder(); break;
+                            case "gif": case "photo": PhotoPlaceholder(); break;
+                            case "quote": Poster(); break;
                             case "html": Markup(); break;
                             case "text": Text(); break;
                             default: Label("Template paused",.06f,.28f,.88f,.44f,Ink); break;
@@ -179,7 +184,7 @@ namespace WinWid
                 }
             }
 
-            // Fit live values to the available text box using the app's single typeface.
+            // Fit text inside its own box, keeping short live values intact.
             void Label(string value,float x,float y,float width,float height,Color color,
                 bool strong=true,bool left=false,bool wrap=false,float factor=.62f,bool fixedColor=false)
             {
@@ -189,16 +194,31 @@ namespace WinWid
                 float size=Math.Max(1,r.Height*factor*(w.Scale==0 ? 1 : w.Scale/100f));
                 if (!fixedColor && w.Foreground.HasValue) color=Rgb(w.Foreground.Value);
                 using (var format=new StringFormat(StringFormat.GenericTypographic) {
-                    Alignment=left ? StringAlignment.Near : StringAlignment.Center,
+                    Alignment=left || (w.Kind=="text" && w.Variant==1) ? StringAlignment.Near :
+                        w.Kind=="text" && w.Variant==2 ? StringAlignment.Far : StringAlignment.Center,
                     LineAlignment=StringAlignment.Center,Trimming=StringTrimming.EllipsisCharacter,
                     FormatFlags=wrap ? 0 : StringFormatFlags.NoWrap })
                 using (var brush=new SolidBrush(color))
                 {
                     for (int pass=0;pass<6;pass++) {
-                        using(var font=new Font(Ui.Typeface,size,style,GraphicsUnit.Pixel)) {
+                        using(var font=new Font(w.Kind=="text"?Widget.Fonts[w.Family]:Ui.Typeface,size,style,GraphicsUnit.Pixel)) {
                             SizeF measured=g.MeasureString(value,font,new SizeF(wrap?r.Width:100000,100000),format);
                             float fit=Math.Min(r.Width/Math.Max(1,measured.Width),r.Height/Math.Max(1,measured.Height));
+                            if(wrap && pass==0) {
+                                foreach(string word in value.Split(' ','\t','\n','\r')) {
+                                    if(word.Length==0 || word.Length>30) continue;
+                                    float widthNeeded=g.MeasureString(word,font,PointF.Empty,format).Width;
+                                    fit=Math.Min(fit,r.Width/Math.Max(1,widthNeeded));
+                                }
+                                if(fit<.995f && measured.Height<=r.Height) { size=Math.Max(1,size*fit*.96f); continue; }
+                            }
                             if(fit>=.995f || size<=1 || pass==5) {
+                                if(w.Kind=="text" && w.Opacity==0) {
+                                    var shadow=r;
+                                    shadow.Offset(0,Math.Max(1,size*.045f));
+                                    using(var shade=new SolidBrush(Color.FromArgb(115,color.GetBrightness()>.5f?Color.Black:Color.White)))
+                                        g.DrawString(value,font,shade,shadow,format);
+                                }
                                 g.DrawString(value,font,brush,r,format);
                                 return;
                             }
@@ -211,15 +231,11 @@ namespace WinWid
             void Text()
             {
                 Color ink=w.Theme==5 ? Color.White : Ink;
-                if (w.Kind=="note") {
-                    Label(w.Name,.07f,.055f,.86f,.20f,ink,true,true);
-                    using (var pen=new Pen(Color.FromArgb(60,ink))) g.DrawLine(pen,.07f*W,.28f*H,.93f*W,.28f*H);
-                    Label(w.Content,.07f,.30f,.86f,.63f,ink,false,true,true,.19f);
-                } else {
-                    string value=w.Expand(now);
-                    Label(value,.07f,.085f,.86f,.83f,ink,false,false,true,
-                        value.Length<9 ? .54f : value.Length<26 ? .29f : .20f);
-                }
+                string value=w.Expand(now);
+                if(w.GlassInk) { GlassLettering(value); return; }
+                bool wrap=value.Length>24 || value.IndexOf('\n')>=0;
+                Label(value,.05f,.06f,.90f,.88f,ink,false,false,wrap,
+                    value.Length<9 ? .54f : value.Length<26 ? .29f : .20f);
             }
 
             void Markup()
@@ -238,6 +254,18 @@ namespace WinWid
 
             void PhotoPlaceholder()
             {
+                if(w.Kind=="gif") {
+                    using(var wash=new LinearGradientBrush(new RectangleF(0,0,W,H),Hex("292353"),Hex("7758E9"),45f))
+                        g.FillRectangle(wash,0,0,W,H);
+                    float d=shortSide*.34f;
+                    Disc(Color.FromArgb(44,Color.White),W/2,H*.37f,d);
+                    using(var pen=new Pen(Color.White,d*.055f){StartCap=LineCap.Round,EndCap=LineCap.Round}) {
+                        g.DrawLine(pen,W/2-d*.18f,H*.37f,W/2+d*.18f,H*.37f);
+                        g.DrawLine(pen,W/2,H*.37f-d*.18f,W/2,H*.37f+d*.18f);
+                    }
+                    Label("Choose a GIF",.08f,.60f,.84f,.21f,Color.White);
+                    return;
+                }
                 g.FillRectangle(Brushes.PeachPuff,0,0,W,H);
                 g.FillEllipse(Brushes.Coral,.63f*W,.14f*H,shortSide*.28f,shortSide*.28f);
                 Mountains(Hex("63918A"),Hex("205651"),0);
@@ -332,9 +360,27 @@ namespace WinWid
 
             void Photo(GraphicsPath path)
             {
-                var image=Images.GetValue(w.Content,Engine.Decode);
+                var image=w.Animated?w.AnimationClip.CoverFrame(w.AnimationIndex,(int)W,(int)H):Images.GetValue(w.Content,Engine.Decode);
                 float x=W/image.Width,y=H/image.Height,scale=w.Theme==1 ? Math.Min(x,y) : Math.Max(x,y);
                 float width=image.Width*scale,height=image.Height*scale;
+                if(w.Animated && w.Theme==0 && !w.Background.HasValue && (w.Opacity??100)==100) {
+                    // A transformed TextureBrush resamples the whole image through
+                    // GDI+'s path rasterizer. Blit once, then cut only the corners.
+                    if(Math.Abs(width-image.Width)<.01f && Math.Abs(height-image.Height)<.01f)
+                        g.DrawImageUnscaled(image,(int)Math.Floor((W-width)/2),(int)Math.Floor((H-height)/2));
+                    else {
+                        g.InterpolationMode=InterpolationMode.Bilinear;
+                        g.DrawImage(image,(W-width)/2,(H-height)/2,width,height);
+                    }
+                    using(var outside=new GraphicsPath()) {
+                        outside.AddRectangle(new RectangleF(-1,-1,W+2,H+2));
+                        outside.AddPath(path,false);
+                        g.CompositingMode=CompositingMode.SourceCopy;
+                        g.FillPath(Brushes.Transparent,outside);
+                        g.CompositingMode=CompositingMode.SourceOver;
+                    }
+                    return;
+                }
                 // Sample mirrored edge pixels, then antialias the silhouette once. A black
                 // backing path plus a hard clip leaves a dark fringe at rounded corners.
                 using(var buffer=new Bitmap((int)W,(int)H,PixelFormat.Format32bppPArgb))
@@ -345,7 +391,7 @@ namespace WinWid
                             using(var paper=BackgroundBrush(true)) target.FillRectangle(paper,0,0,W,H);
                         }
                         target.PixelOffsetMode=PixelOffsetMode.Half;
-                        target.InterpolationMode=InterpolationMode.HighQualityBicubic;
+                        target.InterpolationMode=w.Animated?InterpolationMode.Bilinear:InterpolationMode.HighQualityBicubic;
                         attrs.SetWrapMode(WrapMode.TileFlipXY);
                         float left=(W-width)/2,top=(H-height)/2;
                         target.DrawImage(image,new[]{new PointF(left,top),new PointF(left+width,top),new PointF(left,top+height)},

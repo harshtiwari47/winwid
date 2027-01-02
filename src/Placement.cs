@@ -6,7 +6,7 @@ using System.Windows.Forms;
 
 namespace WinWid
 {
-    internal enum Grip { Move, TopLeft, TopRight, BottomLeft, BottomRight }
+    internal enum Grip { Move, Left, Right, Top, Bottom, TopLeft, TopRight, BottomLeft, BottomRight }
 
     internal static class Placement
     {
@@ -52,8 +52,10 @@ namespace WinWid
         internal static Rectangle Drag(Rectangle start, Grip grip, int dx, int dy)
         {
             if (grip == Grip.Move) { start.Offset(dx, dy); return start; }
-            bool left = grip == Grip.TopLeft || grip == Grip.BottomLeft;
-            bool top = grip == Grip.TopLeft || grip == Grip.TopRight;
+            if (grip==Grip.Top || grip==Grip.Bottom) dx=0;
+            if (grip==Grip.Left || grip==Grip.Right) dy=0;
+            bool left = grip==Grip.Left || grip == Grip.TopLeft || grip == Grip.BottomLeft;
+            bool top = grip==Grip.Top || grip == Grip.TopLeft || grip == Grip.TopRight;
             int width = Clamp(start.Width + (left ? -dx : dx), MinWidth, MaxWidth);
             int height = Clamp(start.Height + (top ? -dy : dy), MinHeight, MaxHeight);
             return new Rectangle(left ? start.Right - width : start.X,

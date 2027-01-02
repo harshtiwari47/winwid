@@ -15,7 +15,19 @@ namespace WinWid
         [DllImport(Engine.Library, CallingConvention = CallingConvention.Cdecl)]
         static extern void winwid_detach(IntPtr layer);
 
+        [DllImport(Engine.Library,CallingConvention=CallingConvention.Cdecl)]
+        static extern int winwid_sprite(IntPtr handle, SpriteGeometry geo, IntPtr data,int stride);
+        [DllImport(Engine.Library,CallingConvention=CallingConvention.Cdecl)]
+        static extern int winwid_pointer(IntPtr handle,int x,int y);
+
         IntPtr handle;
+        internal void Attach(SpriteGeometry geo,Bitmap pixels)
+        {
+            var data=pixels.LockBits(new Rectangle(Point.Empty,pixels.Size),ImageLockMode.ReadOnly,PixelFormat.Format32bppPArgb);
+            try { Marshal.ThrowExceptionForHR(winwid_sprite(handle,geo,data.Scan0,data.Stride)); }
+            finally { pixels.UnlockBits(data); }
+        }
+        internal void Move(Point p) { Marshal.ThrowExceptionForHR(winwid_pointer(handle,p.X,p.Y)); }
 
         internal Composition(IntPtr window, Size size)
         {

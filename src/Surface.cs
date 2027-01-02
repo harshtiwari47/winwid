@@ -22,6 +22,7 @@ namespace WinWid
         [DllImport("gdi32")] static extern bool DeleteDC(IntPtr dc);
 
         Composition composition;
+        internal Composition Presenter { get {return composition;} }
         internal Surface(Desktop desktop)
         {
             CreateHandle(new CreateParams {
@@ -53,9 +54,14 @@ namespace WinWid
             }
         }
 
-        internal void Present(Desktop desktop, Point screen, Bitmap image)
+        internal void Present(Desktop desktop, Point screen, Bitmap image, bool behindWidgets=false)
         {
             var after = desktop.Raised ? desktop.View : IntPtr.Zero;
+            if(behindWidgets) {
+                // The slot immediately above Explorer's wallpaper is below every widget.
+                after=desktop.Raised?Desktop.GetWindow(desktop.Paper,3):new IntPtr(1);
+                if(after==Handle) after=Desktop.GetWindow(Handle,3);
+            }
             if (!ScreenToClient(desktop.Parent, ref screen) ||
                 !SetWindowPos(Handle, after, screen.X, screen.Y, image.Width, image.Height, 0x50))
                 throw new Win32Exception();

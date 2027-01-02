@@ -10,7 +10,13 @@ namespace WinWid
         internal static readonly Color Canvas = Faces.Hex("F7F7FC"), Ink = Faces.Hex("19212F"),
             Muted = Faces.Hex("596578"), Border = Faces.Hex("DCE1E8"), Orange = Faces.Hex("FF723D"), Accent = Faces.Hex("6245E6");
 
-        internal const string Typeface="Segoe UI";
+        internal static readonly string Typeface=DefaultFace();
+        static string DefaultFace()
+        {
+            const string preferred="Segoe UI Variable Text";
+            using(var face=new Font(preferred,14,FontStyle.Regular,GraphicsUnit.Pixel))
+                return face.Name==preferred?preferred:"Segoe UI";
+        }
         internal static Font Font(int px, bool strong = false)
         {
             return new Font(Typeface,px,strong?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel);
@@ -59,21 +65,20 @@ namespace WinWid
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
-            g.Clear(Parent.BackColor);
+            g.Clear(BackColor);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             Color ink = Filled ? Color.White : Ui.Ink;
             if (Badge!=null)
             {
-                var fill=Selected || over ? Tint : Color.White;
-                Faces.Box(g,Selected?Ui.Accent:over?Faces.Hex("BBB2F7"):Ui.Border,0,0,Width-1,Height-1,16);
-                float gap=Selected?1.8f:1;
-                Faces.Box(g,fill,gap,gap,Width-1-2*gap,Height-1-2*gap,16-gap);
-                Icons.Draw(g,Glyph,12,10,23,Ui.Ink);
+                var fill=Selected?Ui.Ink:over?Tint:Color.White;
+                Faces.Box(g,Selected?Ui.Ink:over?Ui.Accent:Ui.Border,0,0,Width-1,Height-1,21);
+                Faces.Box(g,fill,1,1,Width-3,Height-3,20);
+                Icons.Draw(g,Glyph,11,11,21,Ui.Ink);
                 var flags=TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine;
-                TextRenderer.DrawText(g,Text,Font,new Rectangle(39,0,Width-82,Height-1),Selected?Ui.Accent:Ui.Ink,flags);
-                Faces.Box(g,Selected?Ui.Accent:Tint,Width-39,11,29,21,10);
-                using(var font=Ui.Font(12,true))
-                    TextRenderer.DrawText(g,Badge,font,new Rectangle(Width-39,10,29,23),Selected?Color.White:Ui.Ink,
+                TextRenderer.DrawText(g,Text,Font,new Rectangle(34,0,Width-68,Height-1),Selected?Color.White:Ui.Ink,flags);
+                Faces.Box(g,Selected?Faces.Hex("444F68"):Tint,Width-33,11,24,21,10);
+                using(var font=Ui.Font(Badge.Length>=3?10:12,true))
+                    TextRenderer.DrawText(g,Badge,font,new Rectangle(Width-33,10,24,23),Selected?Color.White:Ui.Ink,
                         TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding);
                 if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g, Rectangle.Inflate(ClientRectangle,-4,-4));
                 return;
@@ -139,7 +144,9 @@ namespace WinWid
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(Parent.BackColor);
             using(var path=ClockFace.Rounded(new Rectangle(0,0,Width-1,Height-1),18))
-            using(var wash=new LinearGradientBrush(ClientRectangle,Faces.Hex("DAD6FF"),Faces.Hex("FDDED3"),38f))
+            using(var wash=new LinearGradientBrush(ClientRectangle,
+                Faces.Hex(Source.Kind=="text" && Source.Opacity==0?"52689E":"DAD6FF"),
+                Faces.Hex(Source.Kind=="text" && Source.Opacity==0?"343059":"FDDED3"),38f))
             using(var dots=new SolidBrush(Color.FromArgb(106,255,255,255))) {
                 g.FillPath(wash,path);
                 for(int i=12;i<Width-8;i+=16) for(int j=12;j<Height-8;j+=16)

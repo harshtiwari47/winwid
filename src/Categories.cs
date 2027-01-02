@@ -12,7 +12,6 @@ namespace WinWid
         bool custom;
         static readonly string[] PersonalIcons={"folder","heart","spark","image","moon","sorbet","bolt","minimal","system","colors"};
         static readonly string[] PersonalNames={"Folder","Heart","Sparkles","Picture","Moon","Sorbet","Lightning","Shapes","Pulse","Palette"};
-        static readonly string[] BuiltInIcons={"gallery","stack","minimal","system","moon","sorbet","bolt"};
 
         sealed class Collection
         {
@@ -23,29 +22,26 @@ namespace WinWid
 
         Collection[] Available()
         {
-            var defaults=Widget.Packs.Select((name,i)=>new Collection {
-                Name=name,Icon=BuiltInIcons[i],Count=i==0?gallery.Length+host.Catalog.Library.Count:gallery.Count(w=>w.Label==name)
-            });
+            var all=new Collection {Name=Widget.Packs[0],Icon="gallery",Count=PersonalItems.Count()};
             var personal=host.Catalog.Categories.Select((name,i)=>new Collection {
                 Name=name,Icon=PersonalIcons[host.Catalog.CategoryIcons[i]],Count=host.Catalog.Library.Count(w=>w.Pack==name),Custom=true
             });
-            // Keep user collections adjacent to the core filters, even in a small window.
-            return defaults.Take(4).Concat(personal).Concat(defaults.Skip(4)).ToArray();
+            return new[]{all}.Concat(personal).ToArray();
         }
 
         void SelectPack(string name,bool personal=false)
         {
             selected=name;
             custom=personal;
-            ShowPage(false);
+            ShowPage(false,true);
         }
 
         static Color LabelTint(string icon)
         {
             switch(icon) {
-                case "stack": case "sorbet": return Faces.Hex("FFF0DA");
-                case "minimal": case "bolt": return Faces.Hex("DCF8EE");
-                case "system": case "image": return Faces.Hex("E2EEFF");
+                case "leather": case "stack": case "sorbet": return Faces.Hex("FFF0DA");
+                case "liquid": case "minimal": case "bolt": return Faces.Hex("DCF8EE");
+                case "soft": case "system": case "image": return Faces.Hex("E2EEFF");
                 case "folder": case "heart": return Faces.Hex("FDE6F4");
                 default: return Faces.Hex("EBE7FF");
             }
@@ -55,6 +51,7 @@ namespace WinWid
         {
             var b=Ui.Button(parent,c.Name,x,y,width,44,action);
             b.AccessibleName=c.Name;
+            b.Font=Ui.Font(13,true);
             b.Tint=LabelTint(c.Icon);
             b.Glyph=c.Icon;
             b.Selected=selected==c.Name && custom==c.Custom;
@@ -64,7 +61,7 @@ namespace WinWid
 
         static int LabelWidth(Collection c,Font font)
         {
-            return Math.Min(222,TextRenderer.MeasureText(c.Name,font).Width+88);
+            return Math.Min(222,TextRenderer.MeasureText(c.Name,font).Width+72);
         }
 
         void CollectionStrip()
@@ -75,8 +72,8 @@ namespace WinWid
             var active=all.FirstOrDefault(c=>c.Name==selected && c.Custom==custom);
             if(active==null) { selected=Widget.Packs[0]; custom=false; active=all[0]; }
             int x=0;
-            const int gap=9, moreWidth=116;
-            using(var font=Ui.Font(14,true)) {
+            const int gap=8, moreWidth=97;
+            using(var font=Ui.Font(13,true)) {
                 bool overflow=all.Sum(c=>LabelWidth(c,font)+gap)-gap>collections.Width;
                 int limit=collections.Width-(overflow?moreWidth+gap:0);
                 var visible=all.ToList();
@@ -104,9 +101,9 @@ namespace WinWid
                     x+=width+gap;
                 }
                 if(overflow) {
-                    var more=Ui.Button(collections,"More  +"+(all.Length-visible.Count),x,0,moreWidth,44,ChooseCollection);
+                    var more=Ui.Button(collections,"More  ("+(all.Length-visible.Count)+")",x,0,moreWidth,44,ChooseCollection);
                     more.AccessibleName="More categories";
-                    more.Glyph="gallery";
+                    more.Font=Ui.Font(13,true);
                 }
             }
             collections.ResumeLayout();
@@ -163,7 +160,7 @@ namespace WinWid
                 Ui.Label(dialog,saving?"Choose a category or type a new name.":"Category name",23,58,370,24,14).ForeColor=Ui.Muted;
                 var field=new ComboBox {Bounds=new Rectangle(26,88,429,31),MaxLength=28,AccessibleName="Category name"};
                 if(saving) field.Items.AddRange(host.Catalog.Categories.ToArray());
-                field.Text=oldName??(saving?(original!=null?original.Pack:custom?selected:"My widgets"):"");
+                field.Text=oldName??(saving?(original!=null?original.Pack:mine && custom?selected:"My widgets"):"");
                 dialog.Controls.Add(field);
                 Ui.Label(dialog,"Category icon",23,130,340,24,14,true);
                 var options=new ActionButton[PersonalIcons.Length];

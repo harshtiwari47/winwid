@@ -67,9 +67,12 @@ impl Device {
     }
 }
 
+mod motion;
+
 struct Layer {
     _target: IDCompositionTarget,
-    _visual: IDCompositionVisual,
+    visual: IDCompositionVisual,
+    sprites: Vec<motion::Sprite>,
     texture: ID3D11Texture2D,
     chain: IDXGISwapChain1,
     device: Rc<Device>,
@@ -107,7 +110,8 @@ impl Layer {
             device.composer.Commit()?;
             Ok(Self {
                 _target: target,
-                _visual: visual,
+                visual,
+                sprites: Vec::new(),
                 texture,
                 chain,
                 device,
@@ -120,7 +124,11 @@ impl Layer {
 
 #[unsafe(no_mangle)]
 extern "C" fn winwid_attach(window: *mut c_void, w: u32, h: u32) -> *mut c_void {
-    if window.is_null() || !(1..=960).contains(&w) || !(1..=960).contains(&h) {
+    if window.is_null()
+        || !(1..=8192).contains(&w)
+        || !(1..=8192).contains(&h)
+        || w * h > 16_777_216
+    {
         return std::ptr::null_mut();
     }
     Layer::new(HWND(window), w, h)

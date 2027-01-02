@@ -57,11 +57,14 @@ namespace WinWid
         }
         internal static string[] Tokens() { return Utf8.GetString(Call(2,new byte[0])).Split(' '); }
         internal static int Period(string source) { return BitConverter.ToInt32(Call(3,Utf8.GetBytes(source)),0); }
+        internal static byte[] Radios(params byte[] request) {return Call(12,request);}
         internal static string[] Media(byte command) { return Utf8.GetString(Call(9,new[]{command})).Split('\n'); }
         internal static NativeLayout Layout(string input)
         {
             return FromNative<NativeLayout>(Call(4,Utf8.GetBytes(input)));
         }
+        internal static string ImportGif(byte[] bytes) { return Utf8.GetString(Call(10,bytes)); }
+        internal static byte[] GifFrames(string data) { return Call(11,Utf8.GetBytes(data)); }
         internal static string Photo(byte[] bytes) { return Utf8.GetString(Call(5,bytes)); }
         internal static Bitmap Decode(string data)
         {

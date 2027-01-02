@@ -63,10 +63,15 @@ namespace WinWid
                     float h=shortSide*(.017f+.08f*(float)Math.Abs(Math.Cos(i*2.78)*Math.Sin(i*.71)));
                     Box(g,Color.White,W*(.71f+i*.011f),H*.129f-h/2,W*.006f,h,W*.004f);
                 }
-                Track(song[2],.092f,idle?.55f:.413f,.82f,.085f,Hex("D5D7DE"),false,true);
-                Track(string.IsNullOrWhiteSpace(song[1])?"Unknown track":song[1],.09f,idle?.635f:.497f,.82f,.105f,Color.White,true,true);
+                if(idle) {
+                    Label(song[1],.09f,.49f,.82f,.18f,Color.White,true,true);
+                    Label(song[2],.09f,.69f,.82f,.128f,Hex("D5D7DE"),false,true);
+                    return;
+                }
+                Track(song[2],.092f,.413f,.82f,.085f,Hex("D5D7DE"),false,true);
+                Track(string.IsNullOrWhiteSpace(song[1])?"Unknown track":song[1],.09f,.497f,.82f,.105f,Color.White,true,true);
                 int pos,total;
-                if(!idle && song.Length>=6 && int.TryParse(song[4],out pos) && int.TryParse(song[5],out total) && total>0) {
+                if(song.Length>=6 && int.TryParse(song[4],out pos) && int.TryParse(song[5],out total) && total>0) {
                     Box(g,Color.FromArgb(86,Color.White),W*.09f,H*.649f,W*.82f,H*.011f,H*.006f);
                     if(pos>0) Box(g,Color.White,W*.09f,H*.649f,W*.82f*pos/total,H*.011f,H*.006f);
                     Label(Widget.Duration(pos),.09f,.673f,.31f,.064f,Color.White,false,true);
@@ -138,11 +143,12 @@ namespace WinWid
             void MemoryLane(Graphics canvas,int index,int n)
             {
                 var ink=w.Variant==3?Ink:Color.White;
-                float d=Math.Min(H*.525f,W*.594f);
+                bool wide=W>1.55f*H;
+                float d=wide?H*.68f:Math.Min(H*.485f,W*.594f);
                 int cards=w.Variant==3?2:1;
                 for(int i=0;i<cards;i++) {
                     var state=canvas.Save();
-                    canvas.TranslateTransform(W*.5f+(cards==1?0:(i==0?-.125f:.125f))*d,H*.478f+(cards==1?0:(i==0?.046f:-.025f))*d);
+                    canvas.TranslateTransform(W*(wide?.26f:.5f)+(cards==1?0:(i==0?-.125f:.125f))*d,H*.478f+(cards==1?0:(i==0?.046f:-.025f))*d);
                     canvas.RotateTransform(cards==1?6:i==0?-12:10);
                     for(int j=7;j>0;j--) {
                         float s=d*(1+j*.018f);
@@ -156,8 +162,14 @@ namespace WinWid
                 }
                 using(var fmt=new StringFormat {Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center,Trimming=StringTrimming.EllipsisCharacter,FormatFlags=StringFormatFlags.NoWrap})
                 using(var brush=new SolidBrush(ink))
-                using(var header=Ui.Font(Math.Max(3,(int)(shortSide*.067f)),true))
-                using(var small=Ui.Font(Math.Max(3,(int)(shortSide*.04f)))) {
+                using(var header=Ui.Font(Math.Max(3,(int)(shortSide*(wide?.15f:.067f))),true))
+                using(var small=Ui.Font(Math.Max(3,(int)(shortSide*(wide?.113f:.052f))))) {
+                    if(wide) {
+                        fmt.Alignment=StringAlignment.Near;
+                        canvas.DrawString(w.Name,header,brush,new RectangleF(.48f*W,.24f*H,.45f*W,.25f*H),fmt);
+                        canvas.DrawString(n==0?"Choose photos":(index+1)+"  /  "+n,small,brush,new RectangleF(.48f*W,.52f*H,.44f*W,.19f*H),fmt);
+                        return;
+                    }
                     canvas.DrawString(w.Name,header,brush,new RectangleF(.08f*W,.033f*H,W*.84f,H*.101f),fmt);
                     canvas.DrawString(n==0?"Choose photos":(index+1)+"  /  "+n,small,brush,new RectangleF(0,H*.81f,W,H*.075f),fmt);
                 }

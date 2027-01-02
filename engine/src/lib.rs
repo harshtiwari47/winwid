@@ -1,9 +1,11 @@
 //! Narrow native interface. Inputs and outputs are counted byte slices, never executable commands.
+mod animation;
 mod graphics;
 mod markup;
 mod media;
 mod model;
 mod photo;
+mod radios;
 mod values;
 
 type EngineResult<T> = Result<T, &'static str>;
@@ -20,6 +22,9 @@ fn dispatch(op: u32, data: &[u8], local: i64, offset: i32) -> EngineResult<Vec<u
         7 => model::canonical(data, false),
         8 => model::canonical(data, true),
         9 => media::request(data),
+        10 => animation::import(data),
+        11 => animation::frames(data),
+        12 => radios::request(data),
         _ => Err("Unknown operation."),
     }
 }

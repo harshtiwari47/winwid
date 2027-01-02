@@ -44,8 +44,10 @@ namespace WinWid
         readonly int period;
         long last = -1;
         internal DesktopButtons Controls;
+        internal FileHolder Holder;
+        readonly WidgetHost host;
         readonly Action<int> action;
-        internal TileSession(Widget item,Action<int> interact) { Item = item; period = item.Period; action=interact; }
+        internal TileSession(Widget item,Action<int> interact,WidgetHost owner) { host=owner; Item = item; period = item.Period; action=interact; }
         internal void Invalidate() { last=-1; }
 
         internal Bitmap Render(Size size, bool editing)
@@ -57,31 +59,36 @@ namespace WinWid
         {
             if(Surface==null || Surface.Handle==IntPtr.Zero) return;
             // The regular host tick owns placement, player queries and button updates.
-            using(var frame=Faces.Render(Item,Displayed.Size,DateTime.Now,false,true))
+            using(var frame=Faces.Render(Item,Displayed.Size,DateTime.Now,false))
                 Surface.Draw(frame);
         }
 
         internal void Refresh(Desktop desktop, bool check)
         {
-            var bounds = Placement.OnScreen(Item.Bounds);
+            var bounds = Surface==null || check ? Placement.OnScreen(Item.Bounds) : Displayed;
             if (Surface != null && (bounds != Displayed || Surface.Handle == IntPtr.Zero ||
                 (check && !desktop.Contains(Surface.Handle)))) Detach();
             if(Item.Kind=="media") Playback.Update(0,Item.Variant==3);
             if(Item.TimerFace) Item.TickTimer(Widget.GetTickCount64());
             var now = DateTime.Now;
-            long bucket = Item.Kind=="gallery"?Item.SlideIndex(now):
+            long bucket = Item.Animated?Item.AnimationIndex:Item.Kind=="gallery"?Item.SlideIndex(now):
                 Item.Kind=="stopwatch"?Item.Elapsed/100:
                 Item.Kind=="pomodoro"?Item.Elapsed/1000:
                 Item.Kind=="media" && Item.Marquee ? Widget.GetTickCount64()/33 :
                 Item.Kind=="media" || period == 0 ? 0 : now.Ticks / TimeSpan.TicksPerSecond / period;
+            if(check && Holder!=null) Holder.Place(desktop);
+            if (check && Controls!=null) Controls.Place(desktop,bounds,false);
             if (Surface != null && bucket == last) return;
-            using (var image = Faces.Render(Item,bounds.Size,now,false,Item.Interactive))
+            using (var image = Faces.Render(Item,bounds.Size,now,false))
             {
                 if (Surface == null)
                 {
                     Surface = new Surface(desktop);
                     Surface.Present(desktop, bounds.Location, image);
                     if(Item.Interactive) Controls=new DesktopButtons(desktop,bounds,Item,action);
+                    if(Item.Kind=="folder") Holder=new FileHolder(desktop,bounds,Item,host,delegate {
+                        if(Surface!=null) using(var frame=Render(bounds.Size,false)) Surface.Draw(frame);
+                    });
                     Displayed = bounds;
                 }
                 else {
@@ -94,6 +101,9 @@ namespace WinWid
 
         internal void Detach()
         {
+            if(Holder!=null) Holder.Dispose();
+            Holder=null;
+            Item.Lift=0;
             if(Controls!=null) Controls.Dispose();
             Controls=null;
             if (Surface != null) Surface.Dispose();
@@ -110,6 +120,7 @@ namespace WinWid
     internal sealed partial class WidgetHost : ApplicationContext
     {
         readonly WidgetStore store;
+        internal readonly DesktopPins Pins;
         readonly EventWaitHandle show;
         readonly NotifyIcon tray = new NotifyIcon();
         readonly Icon icon = ClockFace.TrayIcon();
@@ -117,13 +128,13 @@ namespace WinWid
         readonly System.Windows.Forms.Timer scroll=new System.Windows.Forms.Timer { Interval=33 };
         readonly System.Windows.Forms.Timer tenths=new System.Windows.Forms.Timer {Interval=100};
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
+        readonly ToolStripMenuItem all = new ToolStripMenuItem("Arrange all widgets");
         readonly ToolStripMenuItem arrange = new ToolStripMenuItem("Move or resize");
         readonly ToolStripItem status;
         readonly Dictionary<string, TileSession> sessions = new Dictionary<string, TileSession>();
         internal List<Widget> Items { get; private set; }
         internal Editor ActiveEditor { get; private set; }
         internal Manager Manager { get; private set; }
-        internal string Status { get { return status.Text; } }
         Desktop desktop;
         string editingId;
         DateTime nextRequest;
@@ -131,9 +142,33 @@ namespace WinWid
         bool closing;
         bool countersDirty;
 
+        [System.Runtime.InteropServices.DllImport("user32")] static extern IntPtr GetForegroundWindow();
+        [System.Runtime.InteropServices.DllImport("user32")] static extern bool GetWindowRect(IntPtr h,out Rectangle edges);
+        [System.Runtime.InteropServices.DllImport("user32")] static extern bool IsZoomed(IntPtr h);
+        long nextCoverage;
+        IntPtr previousForeground;
+        bool covered;
+        // A maximized app can hide the primary desktop while a second display is in use.
+        // Keep timers and other monitors live. Only skip decorative animation.
+        bool DesktopCovered {
+            get {
+                long now=Widget.GetTickCount64();
+                var window=GetForegroundWindow();
+                if(now<nextCoverage && window==previousForeground) return covered;
+                nextCoverage=now+350;
+                previousForeground=window;
+                var area=Screen.PrimaryScreen.WorkingArea;
+                Rectangle r;
+                covered=window!=IntPtr.Zero && IsZoomed(window) && GetWindowRect(window,out r) &&
+                    r.X<=area.Left && r.Y<=area.Top && r.Width>=area.Right && r.Height>=area.Bottom;
+                return covered;
+            }
+        }
+
         internal WidgetHost(string directory = null, EventWaitHandle show = null)
         {
             this.show = show;
+            var desktopPath=directory==null?Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory):null;
             if (directory == null)
             {
                 string root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
@@ -149,9 +184,12 @@ namespace WinWid
             }
             store = new WidgetStore(Path.Combine(directory, "widgets.json"));
             Items = store.Load(Path.Combine(directory, "clock.layout"));
+            Pins=new DesktopPins(desktopPath,directory);
             tray.Icon = icon;
             tray.Text = "WinWid • Manage widgets";
             menu.Items.Add("Open WinWid", null, delegate { OpenManager(); });
+            all.Click+=delegate { ArrangeAll(); };
+            menu.Items.Add(all);
             menu.Items.Add(arrange);
             status = menu.Items.Add("Connecting to desktop");
             status.Enabled = false;
@@ -162,20 +200,32 @@ namespace WinWid
                 if (e.Button == MouseButtons.Left) OpenManager();
             };
             tray.Visible = true;
+            QuickPanel.Changed+=ControlsChanged;
             Playback.Changed+=MediaChanged;
             scroll.Tick+=delegate {
-                if(closing) return;
+                if(closing || ActiveLayout!=null) return;
                 bool moving=false;
                 foreach(var s in sessions.Values) {
-                    if(s.Item.Kind!="media" || !s.Item.Marquee || editingId==s.Item.Id || desktop==null) continue;
+                    if(editingId==s.Item.Id || desktop==null) continue;
+                    if((s.Item.Animated || s.Item.Marquee) && DesktopCovered &&
+                        Screen.PrimaryScreen.Bounds.Contains(s.Displayed)) {
+                        moving=true;
+                        continue;
+                    }
+                    if(s.Item.Animated) {
+                        moving=true;
+                        try { s.Refresh(desktop,false); } catch(Exception) { s.Detach(); }
+                        continue;
+                    }
+                    if(s.Item.Kind!="media" || !s.Item.Marquee) continue;
                     moving=true;
                     try {s.ScrollTitle();} catch(Exception) {s.Detach();}
                 }
                 if(Manager!=null && Manager.Visible) Manager.AnimateMedia();
-                if(!moving && (Manager==null || !Manager.Visible)) scroll.Stop();
+                if(!moving && (Manager==null || !Manager.Visible || !Manager.HasMarquee)) scroll.Stop();
             };
             tenths.Tick+=delegate {
-                if(desktop==null || closing) return;
+                if(desktop==null || closing || ActiveLayout!=null) return;
                 foreach(var s in sessions.Values) {
                     if(s.Item.Kind!="stopwatch" || !s.Item.Running || s.Item.Id==editingId) continue;
                     try { s.Refresh(desktop,false); } catch(Exception) { s.Detach(); }
@@ -197,7 +247,7 @@ namespace WinWid
 
         internal void RestoreWorkspace(Workspace state)
         {
-            if(ActiveEditor!=null) throw new InvalidOperationException("Finish positioning your widget first.");
+            if(ActiveLayout!=null || ActiveEditor!=null) throw new InvalidOperationException("Finish positioning your widget first.");
             string backup=Path.Combine(Path.GetDirectoryName(store.FileName),"Backups",
                 "before-restore-"+DateTime.Now.ToString("yyyyMMdd-HHmmss-fff")+".winwid-backup");
             WidgetStore.ExportWorkspace(backup,Catalog);
@@ -210,7 +260,7 @@ namespace WinWid
         // Work on a snapshot so an invalid name or failed write leaves the gallery intact.
         internal void EditLibrary(string oldCategory, string category, Widget original, Widget design,int icon=-1)
         {
-            var next = new Workspace { Items=Items, Categories=new List<string>(Catalog.Categories),
+            var next = new Workspace { Wallpaper=Catalog.Wallpaper, FitNexus=Catalog.FitNexus, Items=Items, Categories=new List<string>(Catalog.Categories),
                 CategoryIcons=new List<int>(Catalog.CategoryIcons),
                 Library=Catalog.Library.Select(w=>w.Copy()).ToList() };
             if (oldCategory!=null)
@@ -236,6 +286,7 @@ namespace WinWid
             {
                 var copy=design.Copy();
                 copy.Id=Guid.NewGuid().ToString("N");
+                if(copy.Kind=="folder") copy.Content="";
                 copy.Pack=category;
                 copy.X=copy.Y=0;
                 next.Library.Add(copy);
@@ -245,6 +296,7 @@ namespace WinWid
 
         internal void OpenManager()
         {
+            if(ActiveLayout!=null) { ActiveLayout.ReturnToLayout(); return; }
             if (Manager == null || Manager.IsDisposed) Manager = new Manager(this);
             if (!Manager.Enabled) return;
             if (ActiveEditor != null) { ActiveEditor.Activate(); return; }
@@ -264,11 +316,13 @@ namespace WinWid
             foreach (var w in Items)
             {
                 var item = w;
-                if (!sessions.ContainsKey(w.Id)) sessions.Add(w.Id, new TileSession(w,i=>Interact(item,i)));
+                if (!sessions.ContainsKey(w.Id)) sessions.Add(w.Id, new TileSession(w,i=>Interact(item,i),this));
                 arrange.DropDownItems.Add(w.Name.Replace("&", "&&"), null, delegate { Arrange(item); });
             }
+            SyncPins();
+            UpdateObstacles();
             AdjustTimer();
-            arrange.Enabled = Items.Count > 0;
+            all.Enabled = arrange.Enabled = Items.Count > 0;
             RefreshDesktop();
             if (Manager != null && !Manager.IsDisposed) Manager.Rebuild();
         }
@@ -283,9 +337,14 @@ namespace WinWid
             catch(Exception e) { Ui.Alert(e); }
         }
 
+        void ControlsChanged()
+        {
+            if(closing || ActiveLayout!=null) return;
+            foreach(var item in Items.Where(w=>w.Kind=="controls")) Redraw(item);
+        }
         void MediaChanged()
         {
-            if(closing) return;
+            if(closing || ActiveLayout!=null) return;
             foreach(var item in Items.Where(w=>w.Kind=="media")) Redraw(item);
         }
 
@@ -301,10 +360,32 @@ namespace WinWid
             if(item.Marquee) scroll.Start();
         }
 
+        void SyncPins()
+        {
+            if(!Pins.Sync(Items)) tray.ShowBalloonTip(5000,"WinWid","Windows could not update the visibility of some desktop items.",ToolTipIcon.Warning);
+        }
+        internal void SavePins(Widget item,string content,string name)
+        {
+            if(closing || !Items.Contains(item) || ActiveLayout!=null || ActiveEditor!=null || (Manager!=null && !Manager.Enabled))
+                throw new InvalidOperationException("Finish editing your desktop before changing pinned files.");
+            string previous=item.Content,oldName=item.Name;
+            item.Content=content;
+            item.Name=name;
+            try {store.Save(Items);}
+            catch {item.Content=previous;item.Name=oldName;throw;}
+            if(oldName!=name) Reconcile();
+            else SyncPins();
+            Redraw(item);
+        }
+
         bool handlingNote;
         internal void Interact(Widget item,int button)
         {
-            if(closing || button<0 || !item.Interactive || !Items.Contains(item)) return;
+            if(closing || ActiveLayout!=null || button<0 || !item.Interactive || !Items.Contains(item)) return;
+            if(item.Kind=="controls" || item.Kind=="charge") {
+                QuickPanel.Activate(item.Kind=="charge"?4:button);
+                return;
+            }
             if(item.Kind=="note") {
                 if(handlingNote || button>item.Lines.Length || ActiveEditor!=null || (Manager!=null && !Manager.Enabled)) return;
                 var draft=item.Copy();
@@ -333,6 +414,7 @@ namespace WinWid
 
         internal bool Change(Widget original, Widget replacement, bool positioned = false)
         {
+            if(ActiveLayout!=null) return false;
             var next = new List<Widget>(Items);
             if (original == null)
             {
@@ -357,6 +439,7 @@ namespace WinWid
 
         internal void Arrange(Widget item)
         {
+            if(ActiveLayout!=null) { ActiveLayout.ReturnToLayout(); return; }
             if (ActiveEditor != null) { ActiveEditor.Activate(); return; }
             if (Manager != null && !Manager.IsDisposed && !Manager.Enabled) return;
             bool restore = Manager != null && Manager.Visible;
@@ -381,13 +464,13 @@ namespace WinWid
 
         void RefreshDesktop()
         {
-            if (closing) return;
+            if (closing || ActiveLayout!=null) return;
             if (ActiveEditor != null) ActiveEditor.RefreshClock();
             bool check = ++ticks % 4 == 0 || desktop == null;
             if (check)
             {
                 var current = Desktop.Discover(false);
-                if (current == null && Items.Count != 0 && DateTime.UtcNow >= nextRequest)
+                if (current == null && (Items.Count != 0 || Catalog.Wallpaper!=0) && DateTime.UtcNow >= nextRequest)
                 {
                     nextRequest = DateTime.UtcNow.AddSeconds(30);
                     current = Desktop.Discover(true);
@@ -398,6 +481,8 @@ namespace WinWid
                 desktop = current;
             }
             string error = null;
+            try { RefreshWallpaper(check); }
+            catch(Exception ex) { StopWallpaper(); error=ex.Message; }
             if (desktop != null)
                 foreach (var s in sessions.Values)
                 {
@@ -413,7 +498,7 @@ namespace WinWid
                 "Waiting for Explorer" : Items.Count + " on desktop";
             status.ToolTipText = error ?? "";
             if (Manager != null && Manager.Visible) Manager.Pulse();
-            scroll.Enabled=Items.Any(w=>w.Marquee) || (Manager!=null && Manager.Visible && Manager.HasMarquee);
+            scroll.Enabled=Items.Any(w=>w.Marquee || w.Animated) || (Manager!=null && Manager.Visible && Manager.HasMarquee);
         }
 
         protected override void Dispose(bool disposing)
@@ -421,15 +506,19 @@ namespace WinWid
             if (disposing && !closing)
             {
                 closing = true;
+                QuickPanel.Changed-=ControlsChanged;
                 Playback.Changed-=MediaChanged;
                 foreach(var item in Items.Where(w=>w.TimerFace && w.Running)) {
                     item.TickTimer(Widget.GetTickCount64());
                     countersDirty=true;
                 }
                 FlushCounters();
+                StopWallpaper();
+                Pins.Dispose();
                 scroll.Dispose();
                 tenths.Dispose();
                 timer.Dispose();
+                if (ActiveLayout != null) ActiveLayout.Dispose();
                 if (ActiveEditor != null) ActiveEditor.Dispose();
                 if (Manager != null) Manager.Dispose();
                 foreach (var s in sessions.Values) s.Dispose();

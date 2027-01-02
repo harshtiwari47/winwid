@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="*" UpgradeCode="EC732B37-927B-48E7-96FD-F21B63D9A0A0"
-           Name="WinWid" Manufacturer="WinWid" Language="1033" Version="0.14.0">
+           Name="WinWid" Manufacturer="WinWid" Language="1033" Version="0.22.0">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited" Platform="x64"/>
     <MajorUpgrade DowngradeErrorMessage="A newer WinWid is installed." AllowSameVersionUpgrades="yes"/>
     <MediaTemplate EmbedCab="yes"/>

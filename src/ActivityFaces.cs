@@ -21,8 +21,16 @@ namespace WinWid
                 else if(w.Kind=="note") {
                     Color ink=w.Theme==5?Color.White:Ink;
                     int n=w.Lines.Length;
-                    Label(w.Name,.07f,.038f,.56f,.21f,ink,true,true);
-                    Label(n.ToString()+(n==1?" item":" items"),.62f,.06f,.18f,.17f,ink,false);
+                    float header=NoteHeader(W,H);
+                    float size=Math.Min(W*.073f,header*.48f);
+                    string count=n.ToString()+(n==1?" item":" items");
+                    if(H>W*.68f) {
+                        Label(w.Name,.07f,header*.09f/H,.67f,header*.53f/H,ink,true,true,factor:.59f);
+                        Label(count,.073f,header*.60f/H,.66f,header*.32f/H,ink,false,true,factor:.60f);
+                    } else {
+                        Label(w.Name,.065f,(header-size*1.5f)/2/H,.49f,size*1.5f/H,ink,true,true);
+                        Label(count,.57f,.24f*header/H,.19f,.52f*header/H,ink,false);
+                    }
                     if(n==0) Label("Use + to add an item",.09f,.38f,.82f,.25f,ink,false);
                 } else {
                     Label(w.Name,.06f,.075f,.88f,.175f,Color.White);
@@ -82,6 +90,11 @@ namespace WinWid
                 }
                 float left=wave?.08f:.398f,width=wave?.84f:.54f;
                 if(!wave) Label(playing?"PLAYING":idle?"MUSIC":"PAUSED",left,idle?.27f:.08f,w.Variant==0?.255f:width,.14f,tone,true,true);
+                if(idle) {
+                    Label(song[1],left,.404f,width,.204f,Color.White,true,!wave);
+                    Label(song[2],left,.625f,width,.136f,Hex("DFE9FF"),false,!wave);
+                    return;
+                }
                 Track(string.IsNullOrWhiteSpace(song[1])?"Unknown track":song[1],left,idle?.404f:.225f,width,.212f,Color.White,true,!wave);
                 Track(song[2],left,idle?.61f:.438f,width,.143f,Hex("DFE9FF"),false,!wave);
             }

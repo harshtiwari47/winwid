@@ -1,5 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Threading.Tasks;
+using System.IO;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -13,21 +16,29 @@ namespace WinWid
     // together, and cached pixels are reused when Windows exposes a strip.
     internal sealed class GalleryPanel : Panel
     {
-        const int Gap=16, Footer=66, MarginX=14;
+        const int Gap=24, Footer=68, MarginX=16;
         const int CacheBytes=24*1024*1024;
-        readonly Font title=Ui.Font(15,true), detail=Ui.Font(13);
+        readonly Font title=Ui.Font(16,true), detail=Ui.Font(13), heading=Ui.Font(19,true);
+        sealed class Section { internal int Top,Count; internal string Name; }
+        readonly List<Section> sections=new List<Section>();
+        readonly List<int> rowStarts=new List<int>();
         readonly Timer idle=new Timer {Interval=16};
         readonly List<Target> targets=new List<Target>();
         readonly List<Card> cards=new List<Card>();
         int columns=1, width=1, height=1, row=1, capacity, cached;
         int hover=-1,pressed=-1,focus;
         long stopped;
+        int paintedTop;
         bool desktop;
         internal event Action<Widget,CardAction,Point,int> Activate;
         internal int RenderCount {get;private set;}
 
         sealed class Card {
-            internal Widget Item;
+            internal Widget Item,Preview;
+            internal Task<GifClip> Decode;
+            internal bool Failed;
+            internal bool Pending {get{return Preview.Animated && Preview.Clip==null && !Failed;}}
+            internal int Left,Top,Row;
             internal Bitmap Frame;
             internal long Bucket;
             internal bool Dirty;
@@ -52,8 +63,34 @@ namespace WinWid
             AccessibleDescription="Use arrows to select an action, then press Enter.";
         }
 
+        // Only raw pixels and timings are prepared on workers. All GDI handles stay on the UI thread.
+        static int decoding;
+        void PrepareAnimations(int first,int end)
+        {
+            for(int i=first;i<end;i++) {
+                var c=cards[i];
+                if(!c.Pending) continue;
+                if(c.Decode==null && System.Threading.Volatile.Read(ref decoding)<2) {
+                    string source=c.Preview.Content;
+                    System.Threading.Interlocked.Increment(ref decoding);
+                    c.Decode=Task.Run(delegate {
+                        try { return new GifClip(source); }
+                        catch(InvalidDataException) { return null; }
+                        finally { System.Threading.Interlocked.Decrement(ref decoding); }
+                    });
+                }
+                if(c.Decode==null || !c.Decode.IsCompleted) continue;
+                c.Preview.Clip=c.Decode.Result;
+                c.Decode=null;
+                c.Failed=c.Preview.Clip==null;
+                c.Dirty=true;
+                Invalidate(Box(i));
+            }
+        }
+
         void Drop(Card card)
         {
+            if(card.Preview.Animated) { card.Preview.ReleaseAnimation(); card.Decode=null; }
             if(card.Frame==null) return;
             card.Frame.Dispose();
             card.Frame=null;
@@ -64,49 +101,78 @@ namespace WinWid
             if(disposing) {
                 idle.Dispose();
                 foreach(var card in cards) Drop(card);
+                heading.Dispose();
                 title.Dispose();
                 detail.Dispose();
             }
             base.Dispose(disposing);
         }
 
-        internal void Bind(Widget[] items,bool active)
+        internal void Bind(Widget[] items,bool active,bool personal,Func<Widget,string> group)
         {
             idle.Stop();
-            foreach(var card in cards) Drop(card);
+            // Preserve decoded art when layout changes. Only the card dimensions changed.
+            var ready=new Dictionary<Widget,GifClip>();
+            foreach(var card in cards) {
+                if(card.Preview.Clip!=null) ready[card.Item]=card.Preview.Clip;
+                Drop(card);
+            }
             cards.Clear();
+            sections.Clear();
+            rowStarts.Clear();
             targets.Clear();
             hover=pressed=-1;
             focus=0;
             stopped=0;
+            paintedTop=0;
             Cursor=Cursors.Default;
             desktop=active;
             AutoScrollPosition=Point.Empty;
             TabStop=items.Length!=0;
-            columns=Math.Max(2,Math.Min(4,(Width+Gap)/280));
-            int preview=Math.Max(148,Math.Min(204,(Height-2*(Footer+Gap))/2));
+            columns=Math.Max(2,Math.Min(4,(Width+Gap)/282));
+            int preview=Math.Max(158,Math.Min(223,Width/columns*3/5));
             height=preview+Footer;
             row=height+Gap;
-            int total=Math.Max(0,((items.Length+columns-1)/columns)*row-Gap);
-            int room=Width-(total>Height?SystemInformation.VerticalScrollBarWidth+5:0);
+            int y=0,column=0;
+            Section section=null;
+            for(int i=0;i<items.Length;i++) {
+                var w=items[i];
+                string name=group==null?null:group(w);
+                if(name!=null && (section==null || section.Name!=name)) {
+                    if(i!=0) y+=height+36;
+                    column=0;
+                    section=new Section {Name=name,Top=y};
+                    sections.Add(section);
+                    y+=49;
+                } else if(column==columns) { column=0; y+=row; }
+                if(section!=null) section.Count++;
+                if(column==0) rowStarts.Add(i);
+                var previewItem=w.Animated?w.Copy():w;
+                if(w.Animated) ready.TryGetValue(w,out previewItem.Clip);
+                cards.Add(new Card { Item=w,Preview=previewItem,Period=w.Period,
+                    Row=rowStarts.Count-1,Top=y,Left=column++ });
+            }
+            int total=items.Length==0?0:y+height+8;
+            int room=Width-(total>Height?SystemInformation.VerticalScrollBarWidth+6:0);
             width=Math.Max(1,(room-Gap*(columns-1))/columns);
             capacity=Math.Max(columns*((Height+row-1)/row+1),CacheBytes/(width*height*4));
             AutoScrollMinSize=new Size(0,total);
             for(int i=0;i<items.Length;i++) {
                 var w=items[i];
-                var card=new Card {Item=w,Period=w.Period,First=targets.Count};
+                var card=cards[i];
+                card.First=targets.Count;
+                bool live=desktop || (personal && string.IsNullOrEmpty(w.Pack));
                 var design=w.Bounds.Size;
-                double scale=Math.Min((width-50.0)/design.Width,(preview-26.0)/design.Height);
+                double scale=Math.Min((width-42.0)/design.Width,(preview-34.0)/design.Height);
                 int iw=Math.Max(1,(int)(design.Width*scale)),ih=Math.Max(1,(int)(design.Height*scale));
                 card.Image=new Rectangle((width-iw)/2,(preview-ih)/2+4,iw,ih);
-                cards.Add(card);
                 targets.Add(new Target {Index=i,Action=CardAction.Edit,Name="Edit "+w.Name,Bounds=new Rectangle(0,0,width,preview)});
-                int x=width-MarginX-36,y=preview+15;
-                if(desktop || !string.IsNullOrEmpty(w.Pack))
+                int x=width-MarginX-36,buttonY=preview+15;
+                if(live || !string.IsNullOrEmpty(w.Pack))
                     targets.Add(new Target {Index=i,Action=CardAction.Options,Name="Options for "+w.Name,
-                        Bounds=new Rectangle(desktop?x:x-41,y,36,36)});
-                targets.Add(new Target {Index=i,Action=desktop?CardAction.Position:CardAction.Add,
-                    Name=(desktop?"Position ":"Add ")+w.Name,Bounds=new Rectangle(desktop?x-41:x,y,36,36)});
+                        Bounds=new Rectangle(live?x:x-41,buttonY,36,36)});
+                targets.Add(new Target {Index=i,Action=live?CardAction.Position:CardAction.Add,
+                    Name=(live?"Position ":"Add ")+w.Name,Bounds=new Rectangle(live?x-41:x,buttonY,36,36)});
                 card.Count=targets.Count-card.First;
             }
             Invalidate();
@@ -114,11 +180,21 @@ namespace WinWid
         }
 
         int ScrollY {get{return -AutoScrollPosition.Y;}}
-        int First {get{return Math.Min(cards.Count,ScrollY/row*columns);}}
-        int End {get{return Math.Min(cards.Count,((ScrollY+ClientSize.Height+row-1)/row)*columns);}}
+        int LowerBound(int y)
+        {
+            int a=0,b=cards.Count;
+            while(a<b) {
+                int m=a+(b-a)/2;
+                if(cards[m].Top<y) a=m+1; else b=m;
+            }
+            return a;
+        }
+        int First {get{return LowerBound(ScrollY-height+1);}}
+        int End {get{return LowerBound(ScrollY+ClientSize.Height);}}
         Rectangle Box(int index)
         {
-            return new Rectangle(index%columns*(width+Gap),index/columns*row-ScrollY,width,height);
+            var card=cards[index];
+            return new Rectangle(card.Left*(width+Gap),card.Top-ScrollY,width,height);
         }
         Rectangle BoundsOf(Target t)
         {
@@ -127,9 +203,14 @@ namespace WinWid
             return rect;
         }
 
+        bool AnimateCard(int i)
+        {
+            return hover>=0 && hover<targets.Count && targets[hover].Index==i && FindForm()==Form.ActiveForm;
+        }
+
         internal bool HasMarquee {
             get {
-                for(int i=First,end=End;i<end;i++) if(cards[i].Item.Marquee) return true;
+                for(int i=First,end=End;i<end;i++) if(cards[i].Item.Marquee || (cards[i].Preview.Animated && AnimateCard(i))) return true;
                 return false;
             }
         }
@@ -145,8 +226,10 @@ namespace WinWid
             if(!Visible || Widget.GetTickCount64()<stopped) return;
             for(int i=First,end=End;i<end;i++) {
                 var c=cards[i];
-                if(mediaOnly && !c.Item.Marquee) continue;
-                if(c.Frame!=null && c.Bucket!=c.Item.PreviewBucket(c.Period)) {
+                if(mediaOnly && !c.Item.Marquee && !c.Preview.Animated) continue;
+                if(c.Preview.Animated && !AnimateCard(i)) continue;
+                if(c.Pending) { idle.Start(); continue; }
+                if(!c.Failed && c.Frame!=null && c.Bucket!=c.Preview.PreviewBucket(c.Period)) {
                     c.Dirty=true;
                     Invalidate(Box(i));
                 }
@@ -185,6 +268,23 @@ namespace WinWid
         {
             if(!Visible || cards.Count==0) {idle.Stop();return;}
             long start=Widget.GetTickCount64();
+            long deadline=Stopwatch.GetTimestamp()+Stopwatch.Frequency/200;
+            int visibleStart=First,visibleEnd=End;
+            if(start>=stopped) {
+                for(int i=0;i<cards.Count;i++) {
+                    if(i>=visibleStart && i<visibleEnd || !cards[i].Preview.Animated) continue;
+                    cards[i].Preview.ReleaseAnimation();
+                    cards[i].Decode=null;
+                }
+                PrepareAnimations(visibleStart,visibleEnd);
+            }
+            // Visible thumbnails deferred by a fast scroll take priority over offscreen work.
+            for(int i=First,end=End;i<end;i++) {
+                if(cards[i].Pending || !cards[i].Dirty || cards[i].Frame==null) continue;
+                Frame(i,First+end-1);
+                Invalidate(Box(i));
+                if(Stopwatch.GetTimestamp()>=deadline) return;
+            }
             if(start<stopped) return;
             if(stopped!=0) {
                 stopped=0;
@@ -196,18 +296,20 @@ namespace WinWid
             int lower=Math.Max(0,Math.Min((first+End-budget)/2,cards.Count-budget));
             int count=0;
             for(int i=lower;i<lower+budget;i++) {
-                if(cards[i].Frame!=null) continue;
+                if(cards[i].Preview.Animated) continue;
+                if(cards[i].Frame!=null && !cards[i].Dirty) continue;
                 Frame(i,2*lower+budget-1);
-                if(++count>=3 || Widget.GetTickCount64()-start>=4) return;
+                if(++count>=columns+1 || Stopwatch.GetTimestamp()>=deadline) return;
             }
+            for(int i=visibleStart;i<visibleEnd;i++) if(cards[i].Pending) return;
             idle.Stop();
         }
 
-        Bitmap Frame(int i,int twiceCenter)
+        Bitmap Frame(int i,int twiceCenter,bool defer=false)
         {
             var c=cards[i];
             if(c.Frame!=null) {
-                if(c.Dirty) using(var g=Graphics.FromImage(c.Frame)) PaintPreview(g,c);
+                if(c.Dirty && !c.Pending && !defer) using(var g=Graphics.FromImage(c.Frame)) PaintPreview(g,c,false);
                 return c.Frame;
             }
             if(cached>=capacity) {
@@ -219,23 +321,27 @@ namespace WinWid
             // Use one opaque surface for the whole card, including the label strip.
             var frame=new Bitmap(width,height,PixelFormat.Format32bppRgb);
             try {
-                using(var g=Graphics.FromImage(frame)) PaintCard(g,c);
+                using(var g=Graphics.FromImage(frame)) PaintCard(g,c,defer);
                 cached++;
                 return c.Frame=frame;
             } catch {frame.Dispose();throw;}
         }
-        void PaintCard(Graphics g,Card c)
+        void PaintCard(Graphics g,Card c,bool defer)
         {
             var w=c.Item;
             g.Clear(Ui.Canvas);
             g.SmoothingMode=SmoothingMode.AntiAlias;
             int preview=height-Footer;
-            Faces.Box(g,Ui.Border,0,0,width-1,height-1,18);
-            Faces.Box(g,Color.White,1,1,width-3,height-3,17);
-            PaintPreview(g,c);
+            Faces.Box(g,Ui.Border,0,0,width-1,height-1,19);
+            Faces.Box(g,Color.White,1,1,width-3,height-3,18);
+            c.Dirty=false;
+            PaintPreview(g,c,defer);
             g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
             int room=width-2*MarginX-46-(c.Count==3?41:0);
-            string caption=desktop?w.Width+" × "+w.Height:w.Label=="Default"?w.Category:w.Label+"  ·  "+w.Category;
+            string kind=w.Kind=="cpu"?"CPU":w.Kind=="memory"?"RAM":w.Kind=="day"?"Day":w.Category;
+            if(w.Kind=="pomodoro") kind="Focus";
+            string caption=desktop?w.Width+" × "+w.Height:
+                w.Kind=="gif"?(w.Animated?"Animated GIF  ·  Loop":"Choose a local file"):w.Kind=="text" && w.Opacity==0?"Transparent  ·  "+Widget.Fonts[w.Family]:w.Kind=="quote"?"Editable message":kind+"  ·  "+w.DesignLabel;
             using(var text=new StringFormat(StringFormat.GenericTypographic) {
                 FormatFlags=StringFormatFlags.NoWrap, LineAlignment=StringAlignment.Center,
                 Trimming=StringTrimming.EllipsisCharacter })
@@ -247,11 +353,42 @@ namespace WinWid
             for(int j=1;j<c.Count;j++) DrawAction(g,targets[c.First+j].Action,targets[c.First+j].Bounds,false);
         }
 
-        void PaintPreview(Graphics g,Card c)
+        void PaintPreview(Graphics g,Card c,bool defer)
         {
-            var w=c.Item;
+            var w=c.Preview;
             g.SmoothingMode=SmoothingMode.AntiAlias;
-            Faces.Box(g,w.Minimal?Faces.Hex("E6E6E0"):Manager.Tint(w.Kind),6,6,width-13,height-Footer-6,13);
+            // Refresh only the interior on clock ticks to keep antialiased edges clean.
+            if(c.Dirty) g.SetClip(c.Image);
+            var tint=w.Minimal?Faces.Hex("E6E6E0"):Manager.Tint(w.Kind);
+            if(w.Kind=="quote" || w.Kind=="gif") tint=Faces.Hex("EEF0F7");
+            if(w.Effect>=Widget.FirstMaterial) {
+                var accent=Faces.Rgb(w.Gradient??0x7958ED);
+                tint=Faces.Mix(accent,Color.White,w.Effect==3?.84f:.68f);
+            }
+            bool clear=w.Kind=="text" && w.Opacity==0;
+            if(clear) tint=Faces.Hex("343059");
+            var area=new RectangleF(5,5,width-11,height-Footer-5);
+            using(var clip=ClockFace.Rounded(area,14))
+            using(var wash=new LinearGradientBrush(area,clear?Faces.Hex("52689E"):Faces.Mix(tint,Color.White,.56f),tint,42f))
+                g.FillPath(wash,clip);
+            var r=c.Image;
+            if(w.Effect>=Widget.FirstMaterial && w.Opacity!=0 && w.Radius!=0) {
+                float radius=(w.Radius??Faces.AutoRadius(w))*r.Width/(float)w.Width;
+                for(int i=1;i<=5;i++)
+                    Faces.Box(g,Color.FromArgb(7,18,24,53),r.X-i,r.Y+4-i,r.Width+i*2,r.Height+i*2,radius+i);
+            }
+            if(c.Pending || c.Failed) {
+                if(c.Pending) idle.Start();
+                Icons.Draw(g,"image",r.X+r.Width/2-15,r.Y+r.Height/2-15,30,Ui.Muted);
+                c.Bucket=-1;
+                c.Dirty=false;
+                return;
+            }
+            if(defer) {
+                // Keep labels and actions interactive while the image waits for its render slot.
+                c.Dirty=true;
+                return;
+            }
             try {
                 using(var image=Faces.Render(w,c.Image.Size,DateTime.Now,false))
                     g.DrawImageUnscaled(image,c.Image.Location);
@@ -260,6 +397,7 @@ namespace WinWid
                 TextRenderer.DrawText(g,"Preview unavailable",detail,c.Image,Ui.Muted,
                     TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
             }
+            if(c.Dirty) g.ResetClip();
             c.Bucket=w.PreviewBucket(c.Period);
             c.Dirty=false;
             RenderCount++;
@@ -269,7 +407,7 @@ namespace WinWid
         {
             bool more=action==CardAction.Options;
             var ink=hot?Color.White:more?Ui.Muted:Ui.Accent;
-            Faces.Box(g,hot?Ui.Accent:more?Ui.Canvas:Faces.Hex("EEEAFE"),r.X,r.Y,r.Width,r.Height,18);
+            Faces.Box(g,hot?Ui.Accent:more?Ui.Canvas:Faces.Hex("EFEDFF"),r.X,r.Y,r.Width,r.Height,12);
             if(action==CardAction.Position) Icons.Draw(g,"move",r.X+8,r.Y+8,20,ink);
             else if(more) {
                 using(var b=new SolidBrush(ink)) for(int j=0;j<3;j++) g.FillEllipse(b,r.X+10+j*6,r.Y+16,4,4);
@@ -287,11 +425,27 @@ namespace WinWid
             var g=e.Graphics;
             g.Clear(Ui.Canvas);
             g.SmoothingMode=SmoothingMode.AntiAlias;
+            foreach(var section in sections) {
+                int top=section.Top-ScrollY;
+                if(top>e.ClipRectangle.Bottom || top+45<e.ClipRectangle.Top) continue;
+                Icons.Draw(g,Manager.SectionIcon(section.Name),1,5+top,25,Ui.Accent);
+                int labelWidth=TextRenderer.MeasureText(section.Name,heading).Width;
+                TextRenderer.DrawText(g,section.Name,heading,new Point(32,top+3),Ui.Ink,TextFormatFlags.NoPrefix);
+                int x=labelWidth+39;
+                TextRenderer.DrawText(g,section.Count.ToString(),detail,new Point(x,top+9),Ui.Muted);
+                using(var p=new Pen(Ui.Border)) g.DrawLine(p,x+39,top+18,ClientSize.Width-9,top+18);
+            }
+            bool moved=paintedTop!=ScrollY;
+            if(moved) idle.Start();
+            paintedTop=ScrollY;
+            long deadline=Stopwatch.GetTimestamp()+Stopwatch.Frequency/200;
             for(int i=First,end=End;i<end;i++) {
                 var box=Box(i);
                 if(!e.ClipRectangle.IntersectsWith(box)) continue;
-                g.DrawImageUnscaled(Frame(i,First+end-1),box.Location);
                 var c=cards[i];
+                bool defer=moved && (c.Frame==null || c.Dirty) && Stopwatch.GetTimestamp()>=deadline;
+                if(defer) idle.Start();
+                g.DrawImageUnscaled(Frame(i,First+end-1,defer),box.Location);
                 if(hover>=c.First && hover<c.First+c.Count) {
                     var t=targets[hover];
                     if(t.Action==CardAction.Edit) {
@@ -309,7 +463,7 @@ namespace WinWid
         {
             if(!ClientRectangle.Contains(location)) return -1;
             int column=location.X/(width+Gap);
-            int i=(location.Y+ScrollY)/row*columns+column;
+            int i=LowerBound(location.Y+ScrollY-height+1)+column;
             if(column>=columns || i>=cards.Count || !Box(i).Contains(location)) return -1;
             var card=cards[i];
             for(int j=1;j<card.Count;j++)
@@ -379,7 +533,9 @@ namespace WinWid
                 case Keys.Up: case Keys.Down: case Keys.PageUp: case Keys.PageDown:
                     int rows=e.KeyCode==Keys.PageUp || e.KeyCode==Keys.PageDown?Math.Max(1,ClientSize.Height/row):1;
                     int dir=e.KeyCode==Keys.Up || e.KeyCode==Keys.PageUp?-1:1;
-                    var dest=cards[Math.Max(0,Math.Min(cards.Count-1,t.Index+dir*columns*rows))];
+                    int targetRow=Math.Max(0,Math.Min(rowStarts.Count-1,cards[t.Index].Row+dir*rows));
+                    int limit=targetRow+1<rowStarts.Count?rowStarts[targetRow+1]:cards.Count;
+                    var dest=cards[Math.Min(limit-1,rowStarts[targetRow]+cards[t.Index].Left)];
                     next=dest.First+Math.Min(dest.Count-1,focus-cards[t.Index].First);
                     break;
                 default:return;

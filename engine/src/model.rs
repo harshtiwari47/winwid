@@ -16,6 +16,10 @@ struct Widget {
     height: u32,
     #[serde(default)]
     pack: String,
+    #[serde(default)]
+    personal: bool,
+    #[serde(default)]
+    collection: Option<String>,
     radius: Option<u32>,
     #[serde(default)]
     border: u32,
@@ -23,6 +27,8 @@ struct Widget {
     border_color: u32,
     #[serde(default)]
     family: u32,
+    #[serde(default)]
+    glass_ink: bool,
     #[serde(default)]
     style: u32,
     #[serde(default)]
@@ -59,6 +65,10 @@ struct Widget {
 #[serde(rename_all = "PascalCase", deny_unknown_fields)]
 struct Workspace {
     version: u32,
+    #[serde(default)]
+    wallpaper: u8,
+    #[serde(default)]
+    fit_nexus: bool,
     // Accept pre-0.13 backups without keeping or re-exporting shell preferences.
     #[serde(default, rename = "Dock", skip_serializing)]
     _legacy_dock: Option<serde::de::IgnoredAny>,
@@ -128,13 +138,14 @@ impl Widget {
         };
         let variants = match self.kind.as_str() {
             "gallery" | "pomodoro" => 4,
-            "media" => 3,
+            "media" | "quote" => 3,
             _ => 2,
         };
         if self.radius.unwrap_or(0) > 480
             || self.border > 16
-            || self.family > 7
-            || self.effect > 2
+            || self.family > 8
+            || (self.glass_ink && self.kind != "text")
+            || self.effect > 6
             || self.opacity.unwrap_or(100) > 100
             || self.gradient.unwrap_or(0) > 0xffffff
             || self.count.unsigned_abs() > 999999
@@ -157,6 +168,53 @@ impl Widget {
             || (!self.pack.is_empty() && !valid_category(&self.pack))
         {
             return Err("Invalid category or appearance.");
+        }
+        if let Some(label) = &self.collection
+            && !matches!(
+                label.as_str(),
+                "Minimalistic"
+                    | "Midnight"
+                    | "Sorbet"
+                    | "Neon"
+                    | "Glassmorphism"
+                    | "Skeuomorphism"
+                    | "Liquid glass"
+                    | "Neumorphism"
+            )
+        {
+            return Err("Invalid style label.");
+        }
+        if self.kind == "folder" {
+            // Links belong to this desktop only. Portable designs must be empty.
+            if self.content.is_empty() {
+                return Ok(());
+            }
+            let paths = self.content.split('\n');
+            if !local || self.content.len() > 65536 || paths.clone().count() > 48 {
+                return Err("Invalid file collection.");
+            }
+            for path in paths {
+                let b = path.as_bytes();
+                if b.len() < 4
+                    || !b[0].is_ascii_alphabetic()
+                    || &b[1..3] != b":\\"
+                    || path.encode_utf16().count() > 259
+                    || path.chars().any(|c| c.is_control() || forbidden(c))
+                    || path[3..].contains([':', '/', '"', '*', '?', '<', '>', '|'])
+                    || path[3..]
+                        .split('\\')
+                        .any(|s| s.is_empty() || s.ends_with(['.', ' ']))
+                {
+                    return Err("Invalid file link.");
+                }
+            }
+            return Ok(());
+        }
+        if self.kind == "gif" {
+            if self.theme > 1 {
+                return Err("Invalid animation fit.");
+            }
+            return crate::animation::validate(self.content.as_bytes());
         }
         if self.kind == "gallery" {
             if self.theme > 1
@@ -196,7 +254,7 @@ impl Widget {
                 markup::parse(&self.content)?;
             }
             "note" if self.content.encode_utf16().count() <= 500 => {}
-            "text"
+            "text" | "quote"
                 if self.content.encode_utf16().count() <= 500
                     && !self.content.trim().is_empty() => {}
             "countdown"
@@ -205,7 +263,7 @@ impl Widget {
                         .is_ok_and(|d| (1754..=9998).contains(&chrono::Datelike::year(&d))) => {}
             "clock" | "calendar" | "year" | "analog" | "week" | "day" | "memory" | "world"
             | "cpu" | "battery" | "counter" | "water" | "media" | "stopwatch" | "pomodoro"
-            | "room" | "pet" | "dial"
+            | "room" | "pet" | "dial" | "controls" | "charge"
                 if self.content.is_empty() => {}
             _ => return Err("Unsupported widget type or invalid content."),
         }
@@ -217,6 +275,7 @@ pub fn canonical(input: &[u8], local: bool) -> EngineResult<Vec<u8>> {
         let mut state: Workspace =
             serde_json::from_slice(input).map_err(|_| "Invalid workspace JSON.")?;
         if !matches!(state.version, 1..=3)
+            || state.wallpaper > 3
             || state.items.len() > 20
             || state.categories.len() > 128
             || state.library.len() > 160
@@ -265,6 +324,23 @@ mod tests {
         let workspace = format!(r#"{{"Version":1,"Items":[{ITEM}]}}"#);
         let parsed = String::from_utf8(canonical(workspace.as_bytes(), true).unwrap()).unwrap();
         assert!(parsed.contains("legacy") && parsed.contains("\"Height\":180"));
+    }
+    #[test]
+    fn file_links_are_local_only() {
+        let folder = ITEM.replace("html", "folder");
+        for (path, valid) in [
+            (r"C:\\Test\\report.docx", true),
+            (r"C:\\..\\test", false),
+            (r"\\\\server\\share", false),
+            ("file://host", false),
+            (r"C:\\test:stream", false),
+        ] {
+            let item = folder.replace("<script>x</script>", path);
+            let workspace = format!(r#"{{"Version":3,"Items":[{item}]}}"#);
+            assert_eq!(canonical(workspace.as_bytes(), true).is_ok(), valid);
+            assert!(canonical(item.as_bytes(), false).is_err());
+        }
+        assert!(canonical(folder.replace("<script>x</script>", "").as_bytes(), false).is_ok());
     }
     #[test]
     fn validate_design_fields_and_categories() {

@@ -78,7 +78,7 @@ namespace WinWid
                     if(active) Box(g,Hex("245F49"),(x+.006f)*W,.34f*H,(col-.012f)*W,.54f*H,shortSide*.11f);
                     Color c=active?Color.White:Ink;
                     Label("MTWTFSS"[i].ToString(),x,.39f,col,.18f,c,fixedColor:active);
-                    Label(now.AddDays(i-index).Day.ToString(),x,.58f,col,.23f,c,fixedColor:active);
+                    Label(now.AddDays(i-index).Day.ToString(),x+col*.11f,.58f,col*.78f,.23f,c,fixedColor:active);
                 }
             }
 

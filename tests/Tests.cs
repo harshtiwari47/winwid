@@ -15,8 +15,42 @@ namespace WinWid
             Console.WriteLine("PASS " + name);
         }
 
+        static void DesktopVisibility()
+        {
+            var dir=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"pins-"+Guid.NewGuid().ToString("N"));
+            var desktop=Path.Combine(dir,"desktop");
+            var folder=Path.Combine(desktop,"Projects");
+            Directory.CreateDirectory(folder);
+            var existing=Path.Combine(desktop,"private.txt");
+            var file=Path.Combine(desktop,"notes.txt");
+            var nested=Path.Combine(folder,"item.txt");
+            foreach(string name in new[]{file,nested,existing}) File.WriteAllText(name,"content");
+            File.SetAttributes(existing,File.GetAttributes(existing)|FileAttributes.Hidden);
+            Func<string,bool> hidden=path=>(File.GetAttributes(path)&FileAttributes.Hidden)!=0;
+            var first=new Widget("folder","Projects",string.Join("\n",new[]{folder,file,existing,nested}));
+            var second=new Widget("folder","More",folder);
+            try {
+                using(var pins=new DesktopPins(desktop,dir)) {
+                    Check(pins.Sync(new[]{first,second}) && hidden(folder) && hidden(file) && !hidden(nested),
+                        "only direct desktop pins hidden");
+                    pins.Transfer(file,delegate {Check(!hidden(file),"drag source visible for copying");},()=>new[]{first,second});
+                    Check(hidden(file),"cancelled drag restores hidden state");
+                    Check(pins.Sync(new[]{second}) && hidden(folder) && !hidden(file) && hidden(existing),
+                        "restore last pin only and leave originally hidden items alone");
+                    using(var recovered=new DesktopPins(desktop,dir)) recovered.Sync(new Widget[0]);
+                    Check(!hidden(folder),"restart ledger restores unpinned desktop items");
+                    pins.Sync(new[]{second});
+                }
+                Check(!hidden(folder) && File.ReadAllText(file)=="content","exit restores icons with paths intact");
+            } finally {
+                foreach(string name in new[]{file,existing,nested,Path.Combine(dir,"desktop-pins.txt")}) File.Delete(name);
+                Directory.Delete(folder);Directory.Delete(desktop);Directory.Delete(dir);
+            }
+        }
+
         static void Main()
         {
+            DesktopVisibility();
             var start = new Rectangle(-1040, 120, 360, 180);
             Check(Placement.Drag(start, Grip.Move, 100, -30) == new Rectangle(-940, 90, 360, 180), "move");
             Check(Placement.Drag(start, Grip.TopLeft, -20, 0) == new Rectangle(-1060, 120, 380, 180), "top left");
@@ -24,6 +58,10 @@ namespace WinWid
             Check(Placement.Drag(start, Grip.BottomLeft, 0, 20) == new Rectangle(-1040, 120, 360, 200), "bottom left");
             Check(Placement.Drag(start, Grip.BottomRight, 5000, 0).Width == 960 &&
                 Placement.Drag(start, Grip.BottomRight, -5000, 0).Width == 240, "resize limits");
+            Check(Placement.Drag(start,Grip.Right,20,90)==new Rectangle(-1040,120,380,180) &&
+                Placement.Drag(start,Grip.Left,-30,90)==new Rectangle(-1070,120,390,180),"resize width only");
+            Check(Placement.Drag(start,Grip.Bottom,100,20)==new Rectangle(-1040,120,360,200) &&
+                Placement.Drag(start,Grip.Top,100,-20)==new Rectangle(-1040,100,360,200),"resize height only");
             Check(Placement.Fit(start, new Rectangle(-1920, 0, 1920, 1080)) == start, "negative monitor origin");
             Check(Placement.Fit(start, new Rectangle(0, 0, 1920, 1080)).Left == 0, "disconnected display");
             Rectangle screen = new Rectangle(-1900,-100,1800,1000);
@@ -138,6 +176,11 @@ namespace WinWid
                 effect.Opacity=0;
                 using(var f=Faces.Render(effect,effect.Bounds.Size,fixedTime,false))
                     Check(f.GetPixel(32,40).A==0 && f.GetPixel(80,131).A>0,"transparent background retains controls");
+                for(int finish=Widget.FirstMaterial;finish<Widget.Finishes.Length;finish++) {
+                    effect.Effect=finish;
+                    using(var f=Faces.Render(effect,effect.Bounds.Size,fixedTime,false))
+                        Check(f.GetPixel(32,40).A==0,"transparent "+Widget.Finishes[finish]);
+                }
                 var media=Engine.Media(0);
                 Check(media.Length==6 && media[3].Length==3,"Windows media query returned a valid state");
                 var stopwatch=new Widget("stopwatch","Test");
@@ -202,7 +245,7 @@ namespace WinWid
                     }
                 }
                 Playback.Info=new[]{"playing","Nightfall","Luna","111","85","217"};
-                var samples=Widget.Gallery().Where(x=>x.Kind=="dial" || x.Kind=="pet" || x.Kind=="room" || x.Variant>=3).ToArray();
+                var samples=Widget.Gallery().Where(x=>x.Kind=="dial" || x.Kind=="pet" || x.Name=="Soft hours" || (x.Kind!="quote" && x.Variant>=3)).ToArray();
                 Check(samples.Length==10,"ten new reference designs");
                 using(var sheet=new Bitmap(1280,610))
                 using(var canvas=Graphics.FromImage(sheet)) {
@@ -226,7 +269,109 @@ namespace WinWid
                     }
                     sheet.Save("bin/showcase.png",ImageFormat.Png);
                 }
-                var dial=samples.First(w=>w.Kind=="room");
+                var animation=WidgetStore.Import(Path.GetFullPath("assets/orbit.gif"));
+                Check(animation.Animated && animation.AnimationClip.Index(0)!=animation.AnimationClip.Index(150),
+                    "GIF frame timing");
+                WidgetStore.Export(path+".winwid",animation);
+                var loop=WidgetStore.Import(path+".winwid");
+                Check(loop.Animated && loop.Content==animation.Content,"animated package round trip");
+                using(var firstFrame=new Bitmap(loop.AnimationClip.Frame(0)))
+                using(var later=new Bitmap(loop.AnimationClip.Frame(12))) {
+                    int different=0;
+                    for(int y=0;y<later.Height;y+=3)
+                        for(int x=0;x<later.Width;x+=3) if(firstFrame.GetPixel(x,y)!=later.GetPixel(x,y)) different++;
+                    Check(different>30,"GIF advances visible pixels");
+                }
+                var dial=new Widget("room","Room dial"){Count=68};
+                WidgetStore.Export(path+".winwid",dial);
+                dial=WidgetStore.Import(path+".winwid");
+                var designs=Widget.Gallery();
+                foreach(var control in designs.Where(w=>w.Kind=="controls" || w.Kind=="charge")) {
+                    WidgetStore.Export(path+".winwid",control);
+                    Check(WidgetStore.Import(path+".winwid").Kind==control.Kind,"controls round trip "+control.Name);
+                    foreach(var sz in new[]{new Size(240,100),new Size(240,960),new Size(960,100),control.Bounds.Size}) {
+                        for(int i=0;i<control.Actions.Length;i++) {
+                            var tile=Faces.ControlBox(control,sz,i);
+                            var center=new Point(tile.Left+tile.Width/2,tile.Top+tile.Height/2);
+                            Check(tile.Width>0 && tile.Height>0 && new Rectangle(Point.Empty,sz).Contains(tile) &&
+                                Faces.Hit(control,sz,center)==i,"control hit "+i+" "+sz);
+                        }
+                    }
+                }
+                Check(QuickPanel.Destination(2)=="ms-settings:notifications" && QuickPanel.Destination(3)=="ms-settings:" &&
+                    QuickPanel.Destination(4)=="ms-settings:powersleep" && QuickPanel.Destination(5)==null,"settings destinations bounded");
+                var notePreview=designs.First(w=>w.Kind=="note");
+                foreach(var dimensions in new[]{new Size(312,340),new Size(360,180),new Size(240,100)}) {
+                    notePreview.Bounds=new Rectangle(Point.Empty,dimensions);
+                    var addBox=Faces.NoteBox(notePreview,dimensions,0);
+                    var rowBox=Faces.NoteBox(notePreview,dimensions,1);
+                    Check(addBox.Bottom<rowBox.Top && rowBox.Height>=24 &&
+                        Faces.Hit(notePreview,dimensions,new Point(rowBox.X+14,rowBox.Y+9))==1,"note spacing and target "+dimensions);
+                }
+                var occupied=new Rectangle(490,0,950,900);
+                var dashboard=Nexus.Fit(new Size(1440,900),new[]{occupied});
+                Check(!occupied.IntersectsWith(dashboard) && dashboard.Height>dashboard.Width &&
+                    new Rectangle(0,0,1440,900).Contains(dashboard),"Nexus moves to an open vertical area");
+                var orbit=designs.Single(w=>w.Name=="In orbit");
+                orbit.Bounds=new Rectangle(0,0,449,294);
+                using(var image=Faces.Render(orbit,orbit.Bounds.Size,fixedTime,false))
+                    Check(orbit.AnimationClip.CoverFrame(0,449,294).Height==294 && image.GetPixel(220,293).A==255,
+                        "non-widescreen animation reaches the bottom edge");
+                using(var startFrame=new Bitmap(orbit.AnimationClip.Frame(0,523)))
+                using(var laterFrame=new Bitmap(orbit.AnimationClip.Frame(25,523)))
+                    Check(startFrame.GetPixel(430,102)!=laterFrame.GetPixel(430,102),"satellite moves over cached planet");
+                var loopTest=designs.Single(w=>w.Name=="Fireflies");
+                loopTest.Bounds=new Rectangle(0,0,548,281);
+                using(var direct=Faces.Render(loopTest,loopTest.Bounds.Size,fixedTime,false))
+                    Check(direct.GetPixel(0,0).A==0 && direct.GetPixel(274,140).A==255,"optimized animation keeps rounded alpha");
+                foreach(var scene in new[]{1,2,3}) {
+                    var sz=new Size(512,288);
+                    using(var art=new WallpaperArt(scene,sz))
+                    using(var frame=new Bitmap(sz.Width,sz.Height))
+                    using(var canvas=Graphics.FromImage(frame)) {
+                        art.Draw(canvas,new Point(100,100),1000,fixedTime);
+                        using(var before=new Bitmap(frame)) {
+                            art.Draw(canvas,new Point(400,160),1000,fixedTime);
+                            int changed=0;
+                            for(int x=0;x<frame.Width;x+=2) for(int y=0;y<frame.Height;y+=2)
+                                if(before.GetPixel(x,y)!=frame.GetPixel(x,y)) changed++;
+                            Check(changed>90,"wallpaper responds to cursor "+scene);
+                        }
+                    }
+                }
+                using(var example=Faces.Render(designs.First(w=>w.Kind=="folder"),new Size(480,381),fixedTime,false))
+                    example.Save("bin/folder.png",ImageFormat.Png);
+                var hello=designs.Single(w=>w.Name=="Glass hello");
+                WidgetStore.Export(path+".winwid",hello);
+                var lettering=WidgetStore.Import(path+".winwid");
+                Check(lettering.GlassInk && lettering.Family==8 && lettering.Opacity==0,"glass lettering round trip");
+                using(var canvas=new Bitmap(960,540,PixelFormat.Format32bppPArgb))
+                using(var art=new WallpaperArt(3,canvas.Size))
+                using(var g=Graphics.FromImage(canvas))
+                using(var ink=Faces.Render(lettering,new Size(530,260),fixedTime,false)) {
+                    art.Draw(g,new Point(800,250),1000,fixedTime);
+                    g.DrawImageUnscaled(ink,215,140);
+                    canvas.Save("bin/hello20.png",ImageFormat.Png);
+                }
+                var floating=designs.Single(w=>w.Name=="Floating text");
+                floating.Variant=2;
+                WidgetStore.Export(path+".winwid",floating);
+                var customText=WidgetStore.Import(path+".winwid");
+                Check(customText.Family==1 && customText.Style==3 && customText.Variant==2 && customText.Opacity==0,
+                    "transparent text round trip");
+                Check(designs.Length==90 && !designs.Any(w=>w.Kind=="room"),"room retired from new designs");
+                foreach(string name in Widget.Packs.Skip(Widget.MaterialPackOffset)) {
+                    var pack=designs.Where(w=>w.Label==name).ToArray();
+                    Check(pack.Length==5,"five designs for "+name);
+                    foreach(var item in pack) {
+                        WidgetStore.Export(path+".winwid",item);
+                        var restoredDesign=WidgetStore.Import(path+".winwid");
+                        Check(Widget.Finishes[restoredDesign.Effect]==name && restoredDesign.Opacity==item.Opacity &&
+                            restoredDesign.Gradient==item.Gradient,"material survives export "+restoredDesign.Name);
+                        using(var preview=Faces.Render(restoredDesign,restoredDesign.Bounds.Size,fixedTime,false))
+                            Check(preview.GetPixel(0,0).A==0,"transparent corners for "+restoredDesign.Name);
+                    }
+                }
                 dial.PersonalAction(1);
                 dial.PersonalAction(2);
                 Check(dial.Theme==1 && dial.Count==69,"room target and unit change");
@@ -261,7 +406,8 @@ namespace WinWid
                 foreach (var template in Widget.Gallery())
                 {
                     using (var face = Faces.Render(template,new Size(240,120),fixedTime,false))
-                        Check(face.GetPixel(120,60).A > 0, "render " + template.Kind);
+                        Check(template.Opacity==0 ? face.GetPixel(20,10).A==0 &&
+                            Enumerable.Range(0,120).Any(y=>Enumerable.Range(0,240).Any(x=>face.GetPixel(x,y).A>0)) : face.GetPixel(120,60).A > 0, "render " + template.Name);
                     foreach (var size in new[]{new Size(240,960),new Size(960,100),new Size(420,250),new Size(240,100)}) {
                         template.Width=size.Width;
                         template.Height=size.Height;

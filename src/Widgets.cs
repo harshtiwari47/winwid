@@ -26,10 +26,17 @@ namespace WinWid
         [DataMember] public int FocusMinutes, BreakMinutes, LongMinutes, Rounds;
         internal bool Marquee;
         [DataMember] public int? Opacity, Gradient;
-        internal bool Interactive { get { return Kind=="room" || Kind=="pet" || TimerFace || Kind=="note" || Kind=="media" || Kind=="counter" || Kind=="water"; } }
+        internal bool Interactive { get { return Kind=="controls" || Kind=="charge" || Kind=="room" || Kind=="pet" || TimerFace || Kind=="note" || Kind=="media" || Kind=="counter" || Kind=="water"; } }
+        internal static readonly string[] Fonts = { Ui.Typeface, "Georgia", "Consolas", "Arial", "Trebuchet MS", "Cambria", "Verdana", "Times New Roman", "Segoe Script" };
         internal static readonly string[] Styles = { "Original", "Regular", "Bold", "Italic", "Bold italic" };
-        internal static readonly string[] Packs = { "All widgets", "Default", "Minimalistic", "System", "Midnight", "Sorbet", "Neon" };
-        internal string Collection;
+        internal static readonly string[] Packs = { "All widgets", "Default", "Minimalistic", "System", "Midnight", "Sorbet", "Neon",
+            "Neumorphism", "Glassmorphism", "Skeuomorphism", "Liquid glass" };
+        internal const int FirstMaterial=3;
+        internal const int MaterialPackOffset=7;
+        internal static readonly string[] Finishes=new[]{"Solid","Gradient","Glass"}.Concat(Packs.Skip(MaterialPackOffset)).ToArray();
+        [DataMember] public string Collection;
+        [DataMember] public bool Personal;
+        [DataMember] public bool GlassInk;
         internal string Label {
             get {
                 if (!string.IsNullOrEmpty(Pack)) return Pack;
@@ -59,15 +66,18 @@ namespace WinWid
                     case "day": case "world": return 60;
                     case "memory": return 5;
                     case "cpu": return 1;
+                    case "controls": case "charge": return 5;
                     case "battery": return 60;
-                    case "html": case "text": return Engine.Period(Content);
-                    case "note": case "legacy": case "photo": return 0;
+                    case "quote": case "html": case "text": return Engine.Period(Content);
+                    case "gif": case "note": case "legacy": case "photo": return 0;
                     default: return 86400;
                 }
             }
         }
         internal long PreviewBucket(int period)
         {
+            if(Kind=="controls") return GetTickCount64()/5000+QuickPanel.Revision;
+            if(Kind=="gif") return AnimationIndex;
             if(Marquee) return GetTickCount64()/33;
             if(Kind=="gallery") return SlideIndex(DateTime.Now);
             return period==0?0:DateTime.Now.Ticks/TimeSpan.TicksPerSecond/period;
@@ -77,13 +87,28 @@ namespace WinWid
             set { X = value.X; Y = value.Y; Width = value.Width; Height = value.Height; }
         }
 
-        internal Widget Copy() { return (Widget)MemberwiseClone(); }
+        internal Widget Copy()
+        {
+            var copy=(Widget)MemberwiseClone();
+            copy.Lift=0;
+            copy.ReleaseAnimation();
+            return copy;
+        }
 
         internal Widget(string kind, string name, string content = "", int theme = 0)
         {
             Kind = kind; Name = name; Content = content; Theme = theme;
             Id = Guid.NewGuid().ToString("N");
             Width = 360; Height = 180;
+        }
+
+        static Widget Material(int effect,string kind,string name,int fill,int ink,int accent)
+        {
+            return new Widget(kind,name) {
+                Collection=Packs[MaterialPackOffset+effect-FirstMaterial],Effect=effect,Height=204,
+                Background=fill,Foreground=ink,Gradient=accent,Radius=effect==5?19:32,
+                Opacity=effect==4?85:effect==6?88:100
+            };
         }
 
         internal static Widget[] Gallery()
@@ -127,7 +152,6 @@ namespace WinWid
                 new Widget("dial","Frost clock") {Width=296,Height=296,Background=0xE8EBF2,Radius=42},
                 new Widget("dial","Segment clock") {Variant=1,Width=296,Height=296,Background=0xEBEDF4,Radius=42},
                 new Widget("dial","Roman clock") {Variant=2,Width=296,Height=296,Background=0xE8EBF2,Radius=42},
-                new Widget("room","Room dial") {Width=310,Height=310,Radius=48,Count=68,Background=0x2370FF,Effect=1,Gradient=0x37A9FA},
                 new Widget("pet","Meal tracker") {Width=308,Height=308,Radius=46,Background=0xCC3DB7,Effect=1,Gradient=0xF277BE},
                 MinimalText("Quiet hours","{time}",0xF9F8F3,0x212A28),
                 MinimalText("Date stamp","{weekdayShort}  /  {day} {monthShort}",0x253432,0xE7FFC3),
@@ -141,8 +165,52 @@ namespace WinWid
                 Themed("Sorbet","text","Mint greeting",0xBCF5DB,0x204D4D,"Good {greeting}\n{time12}"),
                 Themed("Neon","cpu","Electric pulse",0x0B1923,0x51FBEB),
                 Themed("Neon","year","Laser year",0x181427,0xC8FF55),
-                Themed("Neon","text","Signal",0x201128,0xFF81CB,"{time}:{seconds}")
+                Themed("Neon","text","Signal",0x201128,0xFF81CB,"{time}:{seconds}"),
+
+                Material(3,"clock","Soft hours",0xDFE7F2,0x283B5B,0x5263EF),
+                Material(4,"week","Violet week",0x473483,0xFFFFFF,0xE68AAA),
+                Material(5,"cpu","Studio meter",0x4A2D21,0xFFE6B5,0xD99756),
+                Material(6,"day","Tidal day",0x084A89,0xFFFFFF,0x3FF2ED),
+
+                Material(3,"memory","Cloud memory",0xDAEBE8,0x1B4045,0x008D83),
+                Material(3,"week","Porcelain week",0xF1E5DF,0x513536,0xBF5248),
+                Material(3,"day","Lilac day",0xE3E2F4,0x342C5D,0x7955D4),
+                Material(4,"clock","Afterglow",0x193865,0xFFFFFF,0xFC9773),
+                Material(4,"year","Aurora year",0x133B50,0xFFFFFF,0x25CEAA),
+                Material(4,"memory","Prism memory",0x412576,0xFFFFFF,0x679FFF),
+                Material(5,"clock","Flip clock",0x1F282C,0xFFF5DC,0xCEB58A),
+                Material(5,"week","Leather planner",0x6A3024,0xFFEACC,0xE5B16C),
+                Material(5,"memory","Brass memory",0x163C38,0xFFF1C9,0xFCCA7A),
+                Material(6,"clock","Ripple clock",0x5122A0,0xFFFFFF,0xF695FE),
+                Material(6,"week","Lagoon week",0x064655,0xFFFFFF,0x55FAD1),
+                Material(6,"cpu","Plasma CPU",0x28207F,0xFFFFFF,0x76B1FF),
+                Material(3,"stopwatch","Slate stopwatch",0xCDD9EE,0x223858,0x4961AA),
+                Material(4,"pomodoro","Twilight focus",0x3A295E,0xFFFFFF,0xDC70B2),
+                Material(5,"stopwatch","Vintage timer",0x4C3024,0xFFE6B5,0xD99756),
+                Material(6,"pomodoro","Current focus",0x092B58,0xFFFFFF,0x2ED7C7),
+
+                Poster("First light","Begin again.",0,0xFFE6C2,0x442D3A),
+                Poster("Little steps","Small steps still count.",1,0xD4EBD4,0x153E35),
+                Poster("North star","Trust your direction.",2,0x242044,0xFCF5E5),
+                Poster("Slow down","One thing at a time.",3,0xFFD7E1,0x552541),
+                new Widget("gif","Upload your GIF") { Height=204, Radius=24 },
+                Animation("Golden tide","tide"),Animation("In orbit","orbit"),
+                Animation("Happy bloom","bloom"),Animation("Fireflies","fireflies"),
+                new Widget("controls","Control Center") { Width=392,Height=240,Radius=30,Background=0x151C2D },
+                new Widget("controls","Cloud controls") { Width=392,Height=240,Radius=30,Background=0xE9EEFB },
+                new Widget("charge","Battery bar") { Width=350,Height=136,Radius=27,Background=0x152A28 },
+                Pocket("Glass folder",0x25252C), Pocket("Blue folder",0x174EAE), Pocket("Plum folder",0x733D89),
+                new Widget("text","Glass hello","hello.\n{weekday}, {date}",5) {
+                    Opacity=0,Family=8,GlassInk=true,Width=420,Height=205,Radius=0
+                },
+                new Widget("text","Floating text","Make today count.",5) {Opacity=0,Family=1,Style=3,Height=144},
+                new Widget("text","Clear time","{time}:{seconds}",5) {Opacity=0,Family=2,Style=2,Height=144}
             };
+        }
+
+        static Widget Pocket(string name,int tint)
+        {
+            return new Widget("folder",name) {Width=272,Height=222,Background=tint,Radius=28};
         }
 
         static Widget Design(string kind,string name,int variant,int start,int end)
@@ -158,7 +226,7 @@ namespace WinWid
 
         static Widget MinimalText(string name, string text, int bg, int fg)
         {
-            return new Widget("text",name,text) { Minimal=true, Background=bg, Foreground=fg,
+            return new Widget("text",name,text) { Minimal=true, Collection="Minimalistic", Background=bg, Foreground=fg,
                 Radius=14, Height=144 };
         }
 
@@ -167,6 +235,9 @@ namespace WinWid
             get
             {
                 switch (Kind) {
+                    case "controls": return "Quick controls";
+                    case "charge": return "Battery";
+                    case "folder": return "File holder";
                     case "clock": return "Clock";
                     case "calendar": return "Calendar";
                     case "note": return "Note";
@@ -174,6 +245,8 @@ namespace WinWid
                     case "year": return "Progress";
                     case "html": return "HTML template";
                     case "legacy": return "Disabled template";
+                    case "gif": return "Animated GIF";
+                    case "quote": return "Motivation";
                     case "photo": return "Image";
                     case "world": return "Time zones";
                     case "analog": return "Clock";
@@ -204,24 +277,26 @@ namespace WinWid
         {
             Guid id;
             if (!Guid.TryParseExact(Id, "N", out id) ||
-                !new[] { "clock", "note", "calendar", "countdown", "year", "text", "html", "legacy", "analog", "photo", "week", "memory", "day", "world", "cpu", "battery", "counter", "media", "water", "stopwatch", "pomodoro", "gallery", "room", "pet", "dial" }.Contains(Kind) ||
-                Radius < 0 || Radius > 480 || Border < 0 || Border > 16 || Family < 0 || Family > 7 ||
-                Effect<0 || Effect>2 || Opacity<0 || Opacity>100 || Gradient<0 || Gradient>0xffffff ||
+                !new[] { "gif", "quote", "clock", "note", "calendar", "countdown", "year", "text", "html", "legacy", "analog", "photo", "week", "memory", "day", "world", "cpu", "battery", "counter", "media", "water", "stopwatch", "pomodoro", "gallery", "room", "pet", "dial", "folder", "controls", "charge" }.Contains(Kind) ||
+                Radius < 0 || Radius > 480 || Border < 0 || Border > 16 || Family < 0 || Family >= Fonts.Length || (GlassInk && Kind!="text") ||
+                Effect<0 || Effect>=Finishes.Length || Opacity<0 || Opacity>100 || Gradient<0 || Gradient>0xffffff ||
                 Count< -999999 || Count>999999 || (Kind=="water" && (Count<0 || Count>8)) ||
                 (Interactive && Kind!="note" && Content!="") ||
                 FedAt<0 || FedAt>253402300799L || (Kind=="room" && (Count<50 || Count>90 || Theme>1)) ||
-                Variant<0 || Variant>((Kind=="gallery" || Kind=="pomodoro")?4:Kind=="media"?3:2) || Elapsed<0 || Elapsed>359999999 || Lap<0 || Lap>Elapsed ||
+                Variant<0 || Variant>((Kind=="gallery" || Kind=="pomodoro")?4:(Kind=="media" || Kind=="quote")?3:2) || Elapsed<0 || Elapsed>359999999 || Lap<0 || Lap>Elapsed ||
                 (!Classic && (Kind!="pomodoro" || Rounds<1 || Rounds>8 || FocusMinutes<1 || FocusMinutes>60 || BreakMinutes<1 || BreakMinutes>60 || LongMinutes<1 || LongMinutes>60)) ||
                 (Kind=="pomodoro" && Elapsed>=CycleLength) ||
                 Style < 0 || Style >= Styles.Length || (Scale != 0 && (Scale < 60 || Scale > 160)) ||
                 BorderColor < 0 || BorderColor > 0xffffff || Background < 0 || Background > 0xffffff || Foreground < 0 || Foreground > 0xffffff ||
                 string.IsNullOrWhiteSpace(Name) || Name.Length > 48 || Name.Any(char.IsControl) ||
-                Content == null || Content.Length > (Kind == "gallery" ? 16*1024*1024 : Kind == "photo" ? 5300000 : Kind == "legacy" ? 65536 : Kind == "html" ? 8192 : 500) ||
-                (Kind != "photo" && Content.Any(c => (char.IsControl(c) && c != '\t' && c != '\r' && c != '\n') || Bidi(c))) || Name.Any(Bidi) ||
+                Content == null || Content.Length > (Kind == "gif" ? 11184812 : Kind == "gallery" ? 16*1024*1024 : Kind == "photo" ? 5300000 : Kind == "legacy" || Kind=="folder" ? 65536 : Kind == "html" ? 8192 : 500) ||
+                (Kind != "gif" && Kind != "photo" && Content.Any(c => (char.IsControl(c) && c != '\t' && c != '\r' && c != '\n') || Bidi(c))) || Name.Any(Bidi) ||
                 Theme < 0 || Theme >= 6 || Width < 240 || Width > 960 || Height < 100 || Height > 960 ||
                 X < -100000 || X > 100000 || Y < -100000 || Y > 100000)
                 throw new InvalidDataException("Unsupported or invalid widget.");
-            if ((Kind == "html" || Kind == "text") && string.IsNullOrWhiteSpace(Content))
+            if (Kind=="folder") FilePins.Validate(Content);
+            if (Kind=="gif" && (Theme>1 || Content.Length==0)) throw new InvalidDataException("Choose an animated GIF.");
+            if ((Kind == "quote" || Kind == "html" || Kind == "text") && string.IsNullOrWhiteSpace(Content))
                 throw new InvalidDataException("Add some content first.");
             if (Kind=="gallery" && (Interval<5 || Interval>86400 || Theme>1 || Slides.Length<2 || Slides.Length>10 || Slides.Any(s=>s.Length==0 || s.Length>5300000)))
                 throw new InvalidDataException("Choose 2 to 10 pictures and an interval from 5 to 86,400 seconds.");
@@ -260,14 +335,23 @@ namespace WinWid
     internal sealed class Workspace
     {
         [DataMember] public int Version = 3;
+        [DataMember] public int Wallpaper;
+        [DataMember] public bool FitNexus;
         [DataMember] public List<Widget> Items = new List<Widget>();
         [DataMember] public List<string> Categories = new List<string>();
         [DataMember] public List<int> CategoryIcons = new List<int>();
         [DataMember] public List<Widget> Library = new List<Widget>();
 
+        internal Workspace WithWallpaper(int scene)
+        {
+            var copy=(Workspace)MemberwiseClone();
+            copy.Wallpaper=scene;
+            return copy;
+        }
+
         internal void Check()
         {
-            if (Version!=3 || Items==null || Categories==null || Library==null)
+            if (Wallpaper<0 || Wallpaper>3 || Version!=3 || Items==null || Categories==null || Library==null)
                 throw new InvalidDataException("Unknown workspace format.");
             if (Items.Count>20 || Library.Count>160 || Categories.Count>128)
                 throw new InvalidDataException("WinWid supports 20 desktop widgets, 160 saved designs and 128 categories.");
@@ -311,7 +395,7 @@ namespace WinWid
 
         internal void Save(List<Widget> items)
         {
-            Save(new Workspace { Items = items, Categories=State.Categories, CategoryIcons=State.CategoryIcons, Library=State.Library });
+            Save(new Workspace { Wallpaper=State.Wallpaper, FitNexus=State.FitNexus, Items = items, Categories=State.Categories, CategoryIcons=State.CategoryIcons, Library=State.Library });
         }
 
         internal void Save(Workspace next)
@@ -326,7 +410,18 @@ namespace WinWid
             if(!string.Equals(Path.GetExtension(path),".winwid-backup",StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Use the .winwid-backup file extension.");
             state.Check();
-            Write(CheckLocal(path),state);
+            var portable=state.WithWallpaper(state.Wallpaper);
+            portable.Items=state.Items.Select(Portable).ToList();
+            portable.Library=state.Library.Select(Portable).ToList();
+            Write(CheckLocal(path),portable);
+        }
+
+        static Widget Portable(Widget w)
+        {
+            if(w.Kind!="folder") return w;
+            var copy=w.Copy();
+            copy.Content="";
+            return copy;
         }
 
         internal static Workspace ReadBackup(string path)
@@ -334,6 +429,7 @@ namespace WinWid
             if(!string.Equals(Path.GetExtension(path),".winwid-backup",StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Select a WinWid backup.");
             var state=Engine.Workspace(ReadBytes(path,64*1024*1024));
+            foreach(var w in state.Items.Concat(state.Library)) if(w.Kind=="folder") w.Content="";
             state.Check();
             return state;
         }
@@ -345,6 +441,7 @@ namespace WinWid
                 throw new InvalidDataException("Use the .winwid file extension.");
             if (w.Kind == "legacy") throw new InvalidDataException("Convert the disabled widget to a safe template first.");
             var copy = w.Copy();
+            if(copy.Kind=="folder") copy.Content="";
             copy.X = copy.Y = 0;
             copy.Pack = "";
             copy.Id = Guid.NewGuid().ToString("N");
@@ -356,7 +453,8 @@ namespace WinWid
         {
             Widget w;
             var ext = Path.GetExtension(path).ToLowerInvariant();
-            if (ext == ".html" || ext == ".htm" || IsPhoto(ext))
+            if (ext == ".gif") w = new Widget("gif","My GIF",ReadGif(path)) {Height=204};
+            else if (ext == ".html" || ext == ".htm" || IsPhoto(ext))
             {
                 var name = Path.GetFileNameWithoutExtension(path);
                 bool photo = IsPhoto(ext);
@@ -375,6 +473,10 @@ namespace WinWid
         }
 
         static bool IsPhoto(string ext) { return ext == ".png" || ext == ".jpg" || ext == ".jpeg"; }
+        internal static string ReadGif(string path)
+        {
+            return Engine.ImportGif(ReadBytes(path,8*1024*1024));
+        }
         internal static string ReadPhoto(string path)
         {
             if (!IsPhoto(Path.GetExtension(path).ToLowerInvariant())) throw new InvalidDataException("Choose JPEG or PNG.");
@@ -408,8 +510,19 @@ namespace WinWid
                     new DataContractJsonSerializer(typeof(T)).WriteObject(stream, state);
                 if (new FileInfo(tmp).Length > (state is Workspace ? 64L : 24L)*1024*1024)
                     throw new InvalidDataException("Storage limit reached. Choose a smaller photo.");
-                if (File.Exists(path)) File.Replace(tmp, path, null);
-                else File.Move(tmp, path);
+                if (!File.Exists(path)) File.Move(tmp,path);
+                else {
+                    // A scanner or preview may briefly hold the previous file. Retry only
+                    // sharing violations and ERROR_UNABLE_TO_REMOVE_REPLACED, never delete it.
+                    for(int attempt=0;;attempt++) {
+                        try { File.Replace(tmp,path,null); break; }
+                        catch(IOException ex) {
+                            int code=ex.HResult&0xffff;
+                            if(attempt>=3 || (code!=32 && code!=1175) || !File.Exists(tmp)) throw;
+                            System.Threading.Thread.Sleep(15<<attempt);
+                        }
+                    }
+                }
             }
             finally { if (File.Exists(tmp)) File.Delete(tmp); }
         }
