@@ -33,6 +33,10 @@ namespace WinWid
                 using(var pins=new DesktopPins(desktop,dir)) {
                     Check(pins.Sync(new[]{first,second}) && hidden(folder) && hidden(file) && !hidden(nested),
                         "only direct desktop pins hidden");
+                    var concurrent=new DesktopPins(desktop,dir);
+                    var a=System.Threading.Tasks.Task.Run(()=>pins.Sync(new[]{first,second}));
+                    var b=System.Threading.Tasks.Task.Run(()=>concurrent.Sync(new[]{first,second}));
+                    Check(a.Result && b.Result && hidden(file),"simultaneous journal readers preserve ownership");
                     pins.Transfer(file,delegate {Check(!hidden(file),"drag source visible for copying");},()=>new[]{first,second});
                     Check(hidden(file),"cancelled drag restores hidden state");
                     Check(pins.Sync(new[]{second}) && hidden(folder) && !hidden(file) && hidden(existing),
@@ -40,6 +44,14 @@ namespace WinWid
                     using(var recovered=new DesktopPins(desktop,dir)) recovered.Sync(new Widget[0]);
                     Check(!hidden(folder),"restart ledger restores unpinned desktop items");
                     pins.Sync(new[]{second});
+                    pins.Sync(new[]{first});
+                    File.Move(file,file+".saved");
+                    File.WriteAllText(file,"replacement");
+                    File.SetAttributes(file,FileAttributes.Hidden);
+                    pins.Sync(new Widget[0]);
+                    Check(hidden(file),"replacement identity keeps its own attributes");
+                    File.Delete(file);
+                    File.Move(file+".saved",file);
                 }
                 Check(!hidden(folder) && File.ReadAllText(file)=="content","exit restores icons with paths intact");
             } finally {
@@ -48,7 +60,83 @@ namespace WinWid
             }
         }
 
-        static void Main()
+        static void LocalSecurity()
+        {
+            string dir=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"safe-"+Guid.NewGuid().ToString("N"));
+            string path=Path.Combine(dir,"data.txt");
+            LocalFiles.Protect(dir);
+            try {
+                Check(Directory.GetAccessControl(dir).AreAccessRulesProtected,"private data directory");
+                LocalFiles.Write(path,s=>s.WriteByte(7));
+                LocalFiles.Write(path,s=>s.WriteByte(7));
+                Check(File.GetAccessControl(path).GetAccessRules(true,true,typeof(System.Security.Principal.SecurityIdentifier)).Count==3,
+                    "workspace inherits private permissions");
+                try {LocalFiles.Write(path,s=>{s.WriteByte(9);throw new IOException("interrupted");});} catch(IOException) {}
+                bool blocked=false;
+                using(var reading=LocalFiles.Read(path)) {
+                    try {LocalFiles.Write(path,s=>s.WriteByte(10));} catch(IOException) {blocked=true;}
+                }
+                Check(blocked,"locked destination prevents replacement");
+                Check(File.ReadAllBytes(path).Single()==7 && Directory.GetFiles(dir).Length==1,"failed atomic write preserves data and cleans temp");
+                bool rejected=false;
+                try {WidgetStore.ReadBytes(path,0);} catch(InvalidDataException) {rejected=true;}
+                Check(rejected,"bounded input stream");
+                rejected=false;
+                using(var bad=new MemoryStream(new byte[]{42})) {
+                    try {Engine.Verify(bad);} catch(InvalidDataException) {rejected=true;}
+                }
+                Check(rejected,"reject mismatched engine digest");
+                var updates=new Updates(dir,false);
+                updates.Automatic=false;
+                Check(!new Updates(dir,false).Automatic,"remember opt-out across launches");
+                updates.Automatic=true;
+                Check(new Updates(dir,false).Automatic,"restore automatic checks");
+                File.Delete(Path.Combine(dir,"updates.txt"));
+                string link=Environment.GetEnvironmentVariable("WINWID_TEST_JUNCTION");
+                if(!string.IsNullOrEmpty(link)) {
+                    rejected=false;
+                    try {using(var local=new LocalFiles(Path.Combine(link,"test.png"))) {}} catch(IOException){rejected=true;}
+                    Check(rejected && !FilePins.Available(link),"reject junction and child paths");
+                }
+            } finally {File.Delete(path);Directory.Delete(dir);}
+        }
+
+        static Version Release(string tag,bool preview)
+        {
+            var json="{\"tag_name\":\""+tag+"\",\"draft\":false,\"prerelease\":"+(preview?"true":"false")+"}";
+            using(var data=new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json))) return Updates.Parse(data);
+        }
+        static void Main(string[] args)
+        {
+            if(args.Contains("--check-github")) {Console.WriteLine("Latest stable release "+Updates.Fetch());return;}
+            Check(Release("v0.24.0",false)>new Version("0.9.2"),"numeric update comparison");
+            foreach(var tag in new[]{"v1.2.3","v1.2.3-beta","v1.2.3/other","https://invalid.example","v1.2.3.4"}) {
+                bool rejected=false;
+                try {Release(tag,tag=="v1.2.3");} catch(InvalidDataException) {rejected=true;}
+                Check(rejected,"reject untrusted or preview tag "+tag);
+            }
+            CheckLayout();
+            LocalSecurity();
+            RunTests();
+        }
+
+        static void CheckLayout()
+        {
+            var rows=new Widget("note","Tasks","one\n \r\ntwo",1);
+            Check(rows.Lines.SequenceEqual(new[]{"one","two"}) && ReferenceEquals(rows.Lines,rows.Lines),"reuse note rows");
+            var previous=rows.Copy();
+            rows.Content="three\none\ntwo";
+            Check(rows.Lines.First()=="three" && previous.Lines.Length==2,"invalidate note rows after edit");
+            var area=System.Windows.Forms.Screen.PrimaryScreen.WorkingArea;
+            var size=new Size(360,180);
+            var initial=Widget.OpenSpot(new Widget[0],size);
+            Check(initial==Placement.Fit(new Rectangle(area.Right-size.Width-44,area.Top+44,size.Width,size.Height),area),"first placement");
+            var occupied=new Widget("clock","First"){Bounds=initial};
+            var nextSpot=Widget.OpenSpot(new[]{occupied},size);
+            Check(!Rectangle.Inflate(initial,12,12).IntersectsWith(nextSpot),"placement respects existing padding");
+        }
+
+        static void RunTests()
         {
             DesktopVisibility();
             var start = new Rectangle(-1040, 120, 360, 180);
@@ -282,6 +370,13 @@ namespace WinWid
                         for(int x=0;x<later.Width;x+=3) if(firstFrame.GetPixel(x,y)!=later.GetPixel(x,y)) different++;
                     Check(different>30,"GIF advances visible pixels");
                 }
+                var original=loop.AnimationClip;
+                var duplicate=loop.Copy();
+                duplicate.AnimationClip.Frame(1);
+                duplicate.ReleaseAnimation();
+                Check(duplicate.Clip==null && original.Shown==12,"animation copy owns separate frames");
+                loop.ReleaseAnimation();
+                Check(original.Shown==-1 && loop.Clip==null,"release animation buffers");
                 var dial=new Widget("room","Room dial"){Count=68};
                 WidgetStore.Export(path+".winwid",dial);
                 dial=WidgetStore.Import(path+".winwid");
@@ -311,6 +406,12 @@ namespace WinWid
                 }
                 Check(QuickPanel.Destination(2)=="ms-settings:notifications" && QuickPanel.Destination(3)=="ms-settings:" &&
                     QuickPanel.Destination(4)=="ms-settings:powersleep" && QuickPanel.Destination(5)==null,"settings destinations bounded");
+                foreach(var sticker in designs.Where(w=>w.IsSticker && w.Content.Length>0)) {
+                    WidgetStore.Export(path+".winwid",sticker);
+                    var stickerCopy=WidgetStore.Import(path+".winwid");
+                    using(var image=Faces.Render(stickerCopy,new Size(240,160),DateTime.Now,false))
+                        Check(stickerCopy.IsSticker && image.GetPixel(4,80).A==0 && image.GetPixel(120,80).A>0,"transparent sticker "+copy.Name);
+                }
                 var notePreview=designs.First(w=>w.Kind=="note");
                 foreach(var dimensions in new[]{new Size(312,340),new Size(360,180),new Size(240,100)}) {
                     notePreview.Bounds=new Rectangle(Point.Empty,dimensions);
@@ -370,7 +471,7 @@ namespace WinWid
                 var customText=WidgetStore.Import(path+".winwid");
                 Check(customText.Family==1 && customText.Style==3 && customText.Variant==2 && customText.Opacity==0,
                     "transparent text round trip");
-                Check(designs.Length==90 && !designs.Any(w=>w.Kind=="room"),"room retired from new designs");
+                Check(designs.Length==94 && !designs.Any(w=>w.Kind=="room"),"room retired from new designs");
                 foreach(string name in Widget.Packs.Skip(Widget.MaterialPackOffset)) {
                     var pack=designs.Where(w=>w.Label==name).ToArray();
                     Check(pack.Length==5,"five designs for "+name);

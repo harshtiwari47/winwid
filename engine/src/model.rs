@@ -72,13 +72,41 @@ struct Workspace {
     // Accept pre-0.13 backups without keeping or re-exporting shell preferences.
     #[serde(default, rename = "Dock", skip_serializing)]
     _legacy_dock: Option<serde::de::IgnoredAny>,
+    #[serde(deserialize_with = "bounded")]
     items: Vec<Widget>,
     #[serde(default)]
+    #[serde(deserialize_with = "bounded")]
     categories: Vec<String>,
     #[serde(default)]
+    #[serde(deserialize_with = "bounded")]
     category_icons: Vec<u8>,
     #[serde(default)]
+    #[serde(deserialize_with = "bounded")]
     library: Vec<Widget>,
+}
+
+// Stop oversized arrays while decoding, before allocating the entire container.
+fn bounded<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Vec<T>, D::Error> {
+    struct Limited<T>(std::marker::PhantomData<T>);
+    impl<'de, T: Deserialize<'de>> serde::de::Visitor<'de> for Limited<T> {
+        type Value = Vec<T>;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("a bounded workspace list")
+        }
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<Vec<T>, A::Error> {
+            let mut values = Vec::new();
+            while let Some(item) = seq.next_element()? {
+                if values.len() == 160 {
+                    return Err(serde::de::Error::custom("too many entries"));
+                }
+                values.push(item);
+            }
+            Ok(values)
+        }
+    }
+    d.deserialize_seq(Limited(std::marker::PhantomData))
 }
 
 fn valid_category(name: &str) -> bool {
@@ -228,7 +256,7 @@ impl Widget {
                 return Err("Select 2 to 10 images.");
             }
             for slide in slides {
-                photo::bitmap(slide.as_bytes())?;
+                photo::validate(slide.as_bytes())?;
             }
             return Ok(());
         }
@@ -236,7 +264,7 @@ impl Widget {
             if self.theme > 1 {
                 return Err("Invalid picture layout.");
             }
-            photo::bitmap(self.content.as_bytes())?;
+            photo::validate(self.content.as_bytes())?;
             return Ok(());
         }
         if self.content.chars().any(forbidden) {
@@ -318,6 +346,14 @@ pub fn canonical(input: &[u8], local: bool) -> EngineResult<Vec<u8>> {
 mod tests {
     use super::*;
     const ITEM: &str = r#"{"Id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","Name":"Test","Kind":"html","Content":"<script>x</script>","Theme":0,"Width":360,"X":0,"Y":0}"#;
+    #[test]
+    fn stop_oversized_workspace_lists() {
+        let data = format!(
+            r#"{{"Version":3,"Items":[],"CategoryIcons":[{}]}}"#,
+            vec!["1"; 161].join(",")
+        );
+        assert!(serde_json::from_str::<Workspace>(&data).is_err());
+    }
     #[test]
     fn reject_active_import_preserve_old_workspace() {
         assert!(canonical(ITEM.as_bytes(), false).is_err());

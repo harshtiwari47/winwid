@@ -19,7 +19,23 @@ namespace WinWid
         static readonly string[] settings={"ms-settings:network-wifi","ms-settings:bluetooth","ms-settings:notifications","ms-settings:","ms-settings:powersleep"};
         static readonly string[] names={"Wi-Fi","Bluetooth","Do not disturb","Settings"};
         static byte[] state=new byte[3];
+        static string wifi;
         static long next;
+        internal static string NetworkDetail {
+            get {
+                if(state[0]==2) return "Off";
+                if(wifi==null) return state[0]==1?"On":"Manage";
+                return wifi.Length==0?"Disconnected":wifi;
+            }
+        }
+        internal static void WifiDetails()
+        {
+            var menu=new ContextMenuStrip {Font=Ui.Font(15),ShowImageMargin=false};
+            menu.Items.Add("Wi-Fi   ·   "+NetworkDetail.Replace("&","&&")).Enabled=false;
+            menu.Items.Add("Wi-Fi settings…",null,delegate {Open(0);});
+            menu.Closed+=delegate {menu.Dispose();};
+            menu.Show(Cursor.Position);
+        }
         static bool busy;
         static int changing=-1;
         internal static string Destination(int index) {return index>=0 && index<settings.Length?settings[index]:null;}
@@ -65,10 +81,16 @@ namespace WinWid
                         failed|=snapshot[action]!=desired;
                     }
                 } catch {failed=true;}
+                string network=null;
+                if(snapshot[0]!=2) {
+                    try { network=Engine.WifiName(); }
+                    catch(Exception e) { Diagnostics.Warn("Wi-Fi status",e); }
+                }
                 ui.Post(delegate {
                     if(action<0) {busy=false;if(changing>=0) return;}
                     else changing=-1;
-                    bool update=action>=0 || snapshot[0]!=state[0] || snapshot[1]!=state[1];
+                    bool update=action>=0 || wifi!=network || snapshot[0]!=state[0] || snapshot[1]!=state[1];
+                    wifi=network;
                     state=snapshot;
                     if(update) Notify();
                     if(failed && action>=0) Open(action);
@@ -92,7 +114,7 @@ namespace WinWid
             if(index==4) return new Rectangle(pad,pad+rows*(h+gap),full,bar);
             return new Rectangle(pad+(column?0:index%2*(half+gap)),pad+(index/(column?1:2))*(h+gap),half,h);
         }
-        static void Type(Graphics g,Widget w,string text,RectangleF r,float px,Color color,bool bold,bool right=false)
+        static void Type(Graphics g,Widget w,string text,RectangleF r,float px,Color color,bool bold,bool right=false,bool trim=false)
         {
             using(var format=new StringFormat(StringFormat.GenericTypographic) {LineAlignment=StringAlignment.Center,
                 Trimming=StringTrimming.EllipsisCharacter,FormatFlags=StringFormatFlags.NoWrap})
@@ -100,7 +122,7 @@ namespace WinWid
             using(var font=w.Type(Math.Max(5,px),bold)) {
                 if(right) format.Alignment=StringAlignment.Far;
                 float width=g.MeasureString(text,font,PointF.Empty,format).Width;
-                if(width<=r.Width) g.DrawString(text,font,brush,r,format);
+                if(trim || width<=r.Width) g.DrawString(text,font,brush,r,format);
                 else using(var fit=w.Type(Math.Max(5,px*r.Width/width*.97f),bold))
                     g.DrawString(text,fit,brush,r,format);
             }
@@ -166,8 +188,8 @@ namespace WinWid
                 if(compact && i==2) font=Math.Min(h*.44f,span/5.1f);
                 Type(g,w,name,new RectangleF(x,r.Top,span,compact?h:h*.62f),font,ink,true);
                 if(!compact) {
-                    string detail=i==3?"Windows":i==2?"Notifications":changing==i?"Updating…":state[i]==1?"On":state[i]==2?"Off":"Manage";
-                    Type(g,w,detail,new RectangleF(x,r.Top+h*.49f,span,h*.39f),Math.Min(15*scale*unit,Math.Min(h*.26f,span/5.4f)),muted,i<2);
+                    string detail=i==3?"Windows":i==2?"Notifications":changing==i?"Updating…":i==0?NetworkDetail:state[i]==1?"On":state[i]==2?"Off":"Manage";
+                    Type(g,w,detail,new RectangleF(x,r.Top+h*.49f,span,h*.39f),Math.Min(15*scale*unit,Math.Min(h*.26f,span/5.4f)),muted,i<2,false,i==0);
                 }
             }
             var b=Bounds(w,size,solo?0:4);

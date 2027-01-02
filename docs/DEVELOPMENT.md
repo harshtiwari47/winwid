@@ -15,6 +15,22 @@ cargo clippy --manifest-path engine/Cargo.toml --release --locked --all-targets 
 
 The bundle script runs `package.ps1` to build WinWid.exe and winwid_engine.dll, generate dependency notices and create dist/WinWid-Setup.msi. It then embeds that MSI in dist/WinWid-Setup.exe, checks the embedded copy and writes dist/SHA256SUMS.txt. The portable folder is bin/release. For the basic debug and test executables use build.ps1. See [Signing](SIGNING.md) for the separate signed MSI build flow. Signing the MSI alone leaves the outer EXE unsigned.
 
+## Security and performance checks
+
+Run `bin\Tests.exe` for private directory permissions, interrupted and locked writes, pin recovery, native digest mismatches, bounded inputs, layout and rendering tests. To exercise the junction check, set `WINWID_TEST_JUNCTION` to the absolute path of an existing test junction before running the suite. The check opens the path without writing through it. Use `bin\Tests.exe --check-github` for an opt-in live release query.
+
+Run `bin\Bench.exe` with the same screen configuration for each comparison. It warms each operation and reports the median of five batches. The following measurements were made on one Windows desktop with a 1920 × 1020 working area. Each baseline was recorded before changing the corresponding operation.
+
+| Work per batch | Before | v0.24.0 |
+| --- | ---: | ---: |
+| Find space among 19 widgets, 20 times | 93.65 ms | 37.93 ms |
+| Lay out a row in a 40-item note, 2,000 times | 14.56 ms | 0.13 ms |
+| Validate a built-in sticker package, 5 times | 183.08 ms | 0.48 ms |
+| Render a CPU meter, 60 frames | 101.20 ms | 94.63 ms |
+| Render a clock, 60 frames | 100.05 ms | 92.45 ms |
+
+The first three operations skip unnecessary work. Placement stops evaluating a candidate as soon as it cannot improve the result. Notes reuse rows until their content changes. Bundled sticker IDs are checked against a fixed list. Uploaded photos still undergo full decoding. Frame timings varied between runs, so the last two rows are controls. These measurements do not establish a whole-app CPU percentage or long-term memory savings.
+
 ## Interactive tests
 
 Use a normal Explorer session. The following tests show temporary windows and use their own test layouts.

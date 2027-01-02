@@ -258,7 +258,7 @@ namespace WinWid
                 return false;
             }
             Items=next;
-            countersDirty=false;
+            Saved();
             return true;
         }
 

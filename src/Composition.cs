@@ -23,6 +23,7 @@ namespace WinWid
         IntPtr handle;
         internal void Attach(SpriteGeometry geo,Bitmap pixels)
         {
+            if(geo.Width!=pixels.Width || geo.Height!=pixels.Height) throw new ArgumentException("Sprite dimensions must match.");
             var data=pixels.LockBits(new Rectangle(Point.Empty,pixels.Size),ImageLockMode.ReadOnly,PixelFormat.Format32bppPArgb);
             try { Marshal.ThrowExceptionForHR(winwid_sprite(handle,geo,data.Scan0,data.Stride)); }
             finally { pixels.UnlockBits(data); }
@@ -31,6 +32,7 @@ namespace WinWid
 
         internal Composition(IntPtr window, Size size)
         {
+            Engine.EnsureLoaded();
             handle = winwid_attach(window, size.Width, size.Height);
             if (handle == IntPtr.Zero) throw new InvalidOperationException("Could not attach the graphics layer.");
         }

@@ -49,14 +49,39 @@ pub fn import(bytes: &[u8]) -> EngineResult<Vec<u8>> {
     Ok(STANDARD.encode(buf.get_ref()).into_bytes())
 }
 
-pub fn bitmap(input: &[u8]) -> EngineResult<Vec<u8>> {
+fn bundled(input: &[u8]) -> Option<&'static [u8]> {
+    match input {
+        b"sticker:butterfly" => Some(include_bytes!("../../assets/butterfly.png")),
+        b"sticker:headphones" => Some(include_bytes!("../../assets/headphones.png")),
+        b"sticker:escape" => Some(include_bytes!("../../assets/escape.png")),
+        _ => None,
+    }
+}
+
+fn uploaded(input: &[u8]) -> EngineResult<DynamicImage> {
     if input.len() > 5_300_000 {
         return Err("Encoded photo too large.");
     }
     let raw = STANDARD
         .decode(input)
         .map_err(|_| "Invalid picture data.")?;
-    let img = decode(&raw, 960, 960 * 960)?;
+    decode(&raw, 960, 960 * 960)
+}
+
+// Static resources are part of the engine. Untrusted images still require a
+// full decode, but validation never needs a second, premultiplied pixel buffer.
+pub fn validate(input: &[u8]) -> EngineResult<()> {
+    if bundled(input).is_none() {
+        uploaded(input)?;
+    }
+    Ok(())
+}
+
+pub fn bitmap(input: &[u8]) -> EngineResult<Vec<u8>> {
+    let img = match bundled(input) {
+        Some(bytes) => decode(bytes, 1536, 1536 * 1536)?,
+        None => uploaded(input)?,
+    };
     let mut out = Vec::with_capacity(8 + img.width() as usize * img.height() as usize * 4);
     out.extend(img.width().to_le_bytes());
     out.extend(img.height().to_le_bytes());
@@ -72,9 +97,27 @@ mod tests {
     use super::*;
     #[test]
     fn rejects_non_photos() {
+        assert!(import(&vec![0; 20 * 1024 * 1024 + 1]).is_err());
+        let mut wide = Cursor::new(Vec::new());
+        DynamicImage::new_rgba8(8193, 1)
+            .write_to(&mut wide, ImageFormat::Png)
+            .unwrap();
+        assert!(import(wide.get_ref()).is_err());
         assert!(import(b"<svg></svg>").is_err());
         assert!(bitmap(b"file://image.png").is_err());
         assert!(import(b"\x89PNG\r\n\x1a\n").is_err());
+    }
+    #[test]
+    fn sticker_alpha() {
+        for id in ["sticker:escape", "sticker:butterfly", "sticker:headphones"] {
+            validate(id.as_bytes()).unwrap();
+            let image = bitmap(id.as_bytes()).unwrap();
+            assert_eq!(image[11], 0);
+            assert!(image[8..].as_chunks::<4>().0.iter().any(|px| px[3] > 170));
+        }
+        assert!(bitmap(b"sticker:../example").is_err());
+        assert!(validate(b"sticker:unknown").is_err());
+        assert!(validate(b"iVBORw0KGgo=").is_err());
     }
     #[test]
     fn normalized_image() {

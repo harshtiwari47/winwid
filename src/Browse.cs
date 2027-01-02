@@ -20,7 +20,8 @@ namespace WinWid
                     case "cpu": case "memory": case "battery": return "System";
                     case "calendar": case "week": case "day": case "year": return "Calendar & progress";
                     case "media": return "Music";
-                    case "photo": case "gallery": return "Photos";
+                    case "photo": return IsSticker?"Stickers":"Photos";
+                    case "gallery": return "Photos";
                     case "counter": case "water": case "pet": return "Trackers";
                     case "text":
                         if(Opacity==0) return "Transparent text";
@@ -34,6 +35,7 @@ namespace WinWid
         }
         internal string DesignLabel {
             get {
+                if(IsSticker) return "Transparent";
                 if(Kind=="folder") return "Glassmorphism";
                 if(Effect>=FirstMaterial) return Finishes[Effect];
                 if(Minimal) return "Minimalistic";
@@ -43,7 +45,7 @@ namespace WinWid
         }
         internal bool InFunction(string name)
         {
-            return name==null || Function==name || (name=="Clocks" && (Function=="Timers" || Kind=="text" && Content.Contains("{time}"))) || (name=="System" && Function=="Quick controls") || (name=="Notes & text" && Function=="Transparent text");
+            return name==null || Function==name || (name=="Photos" && IsSticker) || (name=="Clocks" && (Function=="Timers" || Kind=="text" && Content.Contains("{time}"))) || (name=="System" && Function=="Quick controls") || (name=="Notes & text" && Function=="Transparent text");
         }
         internal bool CustomDesign {
             get { return Personal || Kind=="folder" || Kind=="html" || Kind=="text" || Kind=="note" || Kind=="photo" || Kind=="gallery"; }
@@ -58,7 +60,7 @@ namespace WinWid
     internal sealed partial class Manager
     {
         static readonly string[][] Sections={
-            new[]{"Quick controls","settings"},new[]{"Files","folder"},new[]{"Motivation","spark"},new[]{"Transparent text","type"},
+            new[]{"Quick controls","settings"},new[]{"Files","folder"},new[]{"Stickers","spark"},new[]{"Motivation","spark"},new[]{"Transparent text","type"},
             new[]{"Animated GIFs","image"},new[]{"Timers","bolt"},new[]{"Clocks","moon"},
             new[]{"Music","music"},new[]{"Trackers","heart"},new[]{"Photos","image"},
             new[]{"Calendar & progress","stack"},new[]{"System","system"},new[]{"Notes & text","type"}

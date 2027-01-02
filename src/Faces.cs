@@ -386,7 +386,7 @@ namespace WinWid
                 using(var attrs=new ImageAttributes())
                 {
                     using(var target=Graphics.FromImage(buffer)) {
-                        if(w.Theme==1 || w.Background.HasValue) {
+                        if(!w.IsSticker && (w.Theme==1 || w.Background.HasValue)) {
                             using(var paper=BackgroundBrush(true)) target.FillRectangle(paper,0,0,W,H);
                         }
                         target.PixelOffsetMode=PixelOffsetMode.Half;

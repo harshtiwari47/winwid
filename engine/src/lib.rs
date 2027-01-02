@@ -25,6 +25,7 @@ fn dispatch(op: u32, data: &[u8], local: i64, offset: i32) -> EngineResult<Vec<u
         10 => animation::import(data),
         11 => animation::frames(data),
         12 => radios::request(data),
+        13 if data.is_empty() => radios::wifi_name(),
         _ => Err("Unknown operation."),
     }
 }
@@ -41,7 +42,14 @@ unsafe extern "C" fn winwid_call(
     bytes: *mut *mut u8,
     size: *mut usize,
 ) -> i32 {
-    if bytes.is_null() || size.is_null() || (ptr.is_null() && len != 0) || len > 64 * 1024 * 1024 {
+    if bytes.is_null() || size.is_null() || !bytes.is_aligned() || !size.is_aligned() {
+        return -1;
+    }
+    unsafe {
+        *bytes = std::ptr::null_mut();
+        *size = 0;
+    }
+    if (ptr.is_null() && len != 0) || len > 64 * 1024 * 1024 {
         return -1;
     }
     let data = if len == 0 {
@@ -52,7 +60,8 @@ unsafe extern "C" fn winwid_call(
     let result = std::panic::catch_unwind(|| dispatch(op, data, local, offset))
         .unwrap_or(Err("Native processing failed."));
     let (status, payload) = match result {
-        Ok(data) => (0, data),
+        Ok(data) if data.len() <= 64 * 1024 * 1024 => (0, data),
+        Ok(_) => (1, b"Result exceeds size limit.".to_vec()),
         Err(reason) => (1, reason.as_bytes().to_vec()),
     };
     unsafe {
@@ -63,7 +72,36 @@ unsafe extern "C" fn winwid_call(
 }
 #[unsafe(no_mangle)]
 unsafe extern "C" fn winwid_free(data: *mut u8, len: usize) {
-    if !data.is_null() {
+    // The caller returns exactly the original allocation and length once.
+    if !data.is_null() && len <= 64 * 1024 * 1024 {
         drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(data, len)) });
+    }
+}
+
+#[cfg(test)]
+mod ffi_tests {
+    use super::*;
+    #[test]
+    fn checked_call_and_release() {
+        let mut result = std::ptr::null_mut();
+        let mut size = 123;
+        unsafe {
+            assert_eq!(
+                winwid_call(1, std::ptr::null(), 1, 0, 0, &mut result, &mut size),
+                -1
+            );
+            assert!(result.is_null() && size == 0);
+            assert_eq!(
+                winwid_call(2, std::ptr::null(), 0, 0, 0, &mut result, &mut size),
+                0
+            );
+            assert!(!result.is_null() && size > 0);
+            winwid_free(result, size);
+            assert_eq!(
+                winwid_call(99, std::ptr::null(), 0, 0, 0, &mut result, &mut size),
+                1
+            );
+            winwid_free(result, size);
+        }
     }
 }

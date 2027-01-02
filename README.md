@@ -1,10 +1,16 @@
 # WinWid
 
-Arrange live clocks, photos, notes and system monitors on your Windows desktop. Start with one of 89 designs, customize it, then save it in a personal category or place it directly on a monitor.
+**Pick up where you left off when you sign in.** Keep today's checklist beside a focus timer, open project files from a desktop folder, and pause music without switching windows. Arrange everything across your monitors once. WinWid restores your layout at the next sign-in.
 
 **[Download WinWid for Windows x64](https://github.com/harshtiwari47/winwid/releases/latest/download/WinWid-Setup.exe)** · [Releases and checksums](https://github.com/harshtiwari47/winwid/releases/latest) · [Widget guide](docs/WIDGET_SDK.md)
 
 ![WinWid gallery with categories and live widget previews](docs/gallery.png)
+
+## Try a workspace
+
+- **For a study session**, add Sticky note and Focus matrix. Put your reading list on the left and start a 25-minute timer.
+- **For a project**, drop local files into a Glass folder. Hover to find them again. The originals stay in place.
+- **For your own look**, add a transparent PNG, a live date in glass lettering or an animated wallpaper. Use **Arrange all** to move and resize everything together.
 
 ## Install or upgrade
 
@@ -13,6 +19,8 @@ Use Windows 10 or 11 x64 with .NET Framework 4.8. The installer includes the Rus
 1. If WinWid or its predecessor Still is running, quit it from the system tray. Closing the manager keeps widgets running.
 2. Run **WinWid-Setup.exe** and choose **Install**, then **Launch**. You can also open **WinWid** from Start or the desktop shortcut. The executable is at `%LOCALAPPDATA%\WinWid\WinWid.exe`.
 3. On first launch WinWid looks for a previous Still layout and copies it into `%LOCALAPPDATA%\WinWid\Data\widgets.json`. It leaves the old layout alone. Older script widgets remain paused.
+
+**Get update notices.** If you have v0.23.0 or earlier, install this update manually once. From v0.24.0, WinWid checks GitHub after launch and daily while running. A tray notice and **Settings → View release** take you to the new version. You choose when to download and install it. Turn off **Check automatically** in Settings or use **Check for updates** there. GitHub receives a normal HTTPS request. Widget content and Wi-Fi names stay on your PC.
 
 ## Restore at sign-in
 
@@ -56,14 +64,14 @@ Click **Arrange all** beside **Create widget** or choose **Arrange all widgets**
 - **Meal tracker** records the last feeding time. Edit the widget name to show your pet’s name, then press **Log meal** after feeding.
 - **Stopwatch**, **Track day** and **Split time** support Start, Pause, Lap and Reset. Lap records the latest split. Timers reopen paused after you quit.
 - Open any Pomodoro preview to set focus and break durations and the number of sessions. **Focus matrix** and **Ember focus** start with four 25-minute sessions, 5-minute short breaks and a 15-minute final break. **Skip** advances to the next phase. Editing the durations resets the timer.
-- **Sticky note** treats each line as a separate item. Select **+** to add an item or click a row to edit, complete or delete it. The window lists all items, including those that don't fit on the widget.
+- **Sticky note** treats each line as a separate item. Select **+** to add an item or click a row to edit, complete or delete it. New items appear at the top. Use the arrows beside the page number to browse longer lists.
 - These controls also work from **On desktop** in the manager, on the preview or in its **•••** menu.
 
 ## Quick controls
 
 Under **Gallery → Quick controls**, add **Control Center** for a dark panel or **Cloud controls** for a light one. Click the buttons on the desktop widget.
 
-- **Wi-Fi** and **Bluetooth** show the current radio state. Click to switch the radio on or off. Windows may ask for access. If direct control is unavailable, the button opens the matching Windows settings page.
+- **Wi-Fi** and **Bluetooth** show the current radio state. The Wi-Fi tile shows the connected network name when Windows allows it. Right-click the tile for the full name. Click to switch the radio on or off. Windows may ask for access. If direct control is unavailable, the button opens the matching Windows settings page.
 - **Do not disturb** opens Windows Notifications, where you can change the setting. **Settings** opens Windows Settings.
 - The battery strip shows the charge level and opens Power settings. You can also add the separate **Battery bar** widget.
 
@@ -86,6 +94,12 @@ Open **Gallery → Wallpapers** and move the pointer over a preview. **Nexus** t
 Choose **Apply** to fill the primary display behind your icons and widgets. WinWid remembers this choice. **Turn off wallpaper** or quit WinWid to reveal your original background. The Windows wallpaper setting stays unchanged.
 
 ![Nexus, Aurora and Luma Glass wallpaper previews](docs/wallpapers.png)
+
+## Desktop stickers
+
+Choose **Gallery → Stickers** and try Moon wings, Headphone cat or Glass escape. Choose **Your sticker** to fit a PNG with transparent edges without cropping it. In the photo editor, use **Transparent** to switch between a cutout and a framed photo.
+
+![Three transparent designs and the custom sticker picker](docs/stickers.png)
 
 ## Transparent text
 

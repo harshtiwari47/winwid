@@ -13,7 +13,7 @@ namespace WinWid
         {
             return string.IsNullOrEmpty(content)?new string[0]:content.Split('\n');
         }
-        static bool ValidPath(string path)
+        internal static bool ValidPath(string path)
         {
             if(string.IsNullOrEmpty(path) || path.Length<4 || path.Length>259 ||
                 !((path[0]>='A' && path[0]<='Z') || (path[0]>='a' && path[0]<='z')) ||
@@ -41,7 +41,7 @@ namespace WinWid
             try {
                 var drive=new DriveInfo(path.Substring(0,3));
                 return (drive.DriveType==DriveType.Fixed || drive.DriveType==DriveType.Removable) &&
-                    (File.Exists(path) || Directory.Exists(path));
+                    LocalFiles.Available(path);
             } catch(IOException) {return false;}
             catch(UnauthorizedAccessException) {return false;}
         }

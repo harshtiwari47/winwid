@@ -23,6 +23,9 @@ fn scan(bytes: &[u8], normalize: bool) -> EngineResult<(usize, Vec<u8>)> {
     }
     let mut options = DecodeOptions::new();
     options.check_frame_consistency(true);
+    options.set_memory_limit(gif::MemoryLimit::Bytes(
+        std::num::NonZeroU64::new(4 * 1024 * 1024).unwrap(),
+    ));
     let mut reader = options.read_info(bytes).map_err(|_| INVALID)?;
     let (w, h) = (reader.width(), reader.height());
     if !(1..=960).contains(&w) || !(1..=960).contains(&h) {
@@ -96,6 +99,9 @@ pub fn frames(content: &[u8]) -> EngineResult<Vec<u8>> {
         buf.extend(value.to_le_bytes());
     }
     for frame in decoder.into_frames() {
+        if buf.len() >= 12 + count * (4 + 4 * (w * h) as usize) {
+            return Err(INVALID);
+        }
         let frame = frame.map_err(|_| INVALID)?;
         let (n, d) = frame.delay().numer_denom_ms();
         let delay = n / d.max(1);
@@ -121,6 +127,7 @@ mod tests {
     #[test]
     fn animation_is_bounded_and_normalized() {
         let sample = include_bytes!("../../assets/orbit.gif");
+        assert!(import(&vec![0; MAX_BYTES + 1]).is_err());
         let encoded = import(sample).unwrap();
         validate(&encoded).unwrap();
         let pixels = frames(&encoded).unwrap();

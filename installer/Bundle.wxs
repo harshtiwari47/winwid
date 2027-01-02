@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi"
      xmlns:bal="http://schemas.microsoft.com/wix/BalExtension">
-  <Bundle Name="WinWid" Manufacturer="WinWid" Version="0.23.0.0"
+  <Bundle Name="WinWid" Manufacturer="WinWid" Version="0.24.0.0"
           UpgradeCode="01A2C784-ACA3-70EB-81EB-B5DCAE255316" Compressed="yes"
           IconSourceFile="installer\WinWid.ico" AboutUrl="https://github.com/harshtiwari47/winwid">
     <BootstrapperApplicationRef Id="WixStandardBootstrapperApplication.HyperlinkLicense">

@@ -136,7 +136,12 @@ namespace WinWid
             Check(saved.Name=="Projects","folder name survives restart");
             Check(saved.Content==other+"\n"+directory && File.ReadAllText(file)=="original","reorder and unpin persist and preserve originals");
             WidgetStore.Export(Path.Combine(directory,"files.winwid"),saved);
-            WidgetStore.ExportWorkspace(Path.Combine(directory,"local.winwid-backup"),reloaded.State);
+            string backup=Path.Combine(directory,"local.winwid-backup");
+            File.Copy(reloaded.FileName,backup);
+            bool refused=false;
+            try {WidgetStore.ReadBackup(backup);} catch(InvalidDataException) {refused=true;}
+            Check(refused,"backup cannot introduce local file pins");
+            WidgetStore.ExportWorkspace(backup,reloaded.State);
             Check(WidgetStore.Import(Path.Combine(directory,"files.winwid")).Content=="" &&
                 !File.ReadAllText(Path.Combine(directory,"local.winwid-backup")).Contains("Ideas.md"),"portable exports omit pinned paths");
             target.Pin(new[]{file,Path.GetFullPath("README.md"),Path.GetFullPath("LICENSE"),
@@ -337,7 +342,16 @@ namespace WinWid
             }));
             host.Interact(note,0);
             note=host.Items.Last();
-            Check(note.Lines.Last()=="Review the list","add sticky item");
+            Check(note.Lines.First()=="Review the list" && note.NoteStart==0,"add sticky item at top");
+            var pageBox=Faces.NoteBox(note,note.Bounds.Size,Faces.NextPage);
+            controls=host.Session(note).Controls;
+            Check(controls.Hit(new Point(pageBox.Left+5,pageBox.Top+5))==Faces.NextPage,"note next page button");
+            host.Interact(note,Faces.NextPage);
+            Check(note.NoteStart==3 && controls.Hit(new Point(70,62))==4 && controls.Hit(new Point(70,104))==-1,
+                "last note page targets actual row and hides empty slots");
+            using(var shot=Faces.Render(note,note.Bounds.Size,DateTime.Now,false)) shot.Save("bin/note-page.png",ImageFormat.Png);
+            host.Interact(note,Faces.PreviousPage);
+            Check(note.NoteStart==0,"previous page");
             host.Manager.BeginInvoke(new Action(delegate {
                 var dialog=Application.OpenForms.OfType<NoteItems>().Single();
                 dialog.Controls.OfType<CheckBox>().Single().Checked=true;
@@ -352,7 +366,7 @@ namespace WinWid
             }));
             host.Interact(note,1);
             note=host.Items.Last();
-            Check(note.Lines.Length==3 && note.Lines.Last()=="Review the list","delete sticky item");
+            Check(note.Lines.Length==3 && !note.Content.Contains("Review the list"),"delete sticky item");
             host.Change(note,null);
             var first=Path.GetFullPath("installer/Logo.png");
             var second=Path.GetFullPath("bin/settings.png");
@@ -422,6 +436,10 @@ namespace WinWid
                 int actions=name=="Glassmorphism"?16:10;
                 Check(manager.Controls.OfType<GalleryPanel>().Single().AccessibilityObject.GetChildCount()==actions,"filter "+name);
             }
+            manager.ApplyFilters("Stickers",null);
+            Wait(300);
+            Shot(manager,"stickers");
+            Check(manager.Controls.OfType<GalleryPanel>().Single().AccessibilityObject.GetChildCount()>=6,"sticker gallery");
             manager.ApplyFilters("Files","Glassmorphism");
             Check(CardButton(manager,"Add Glass folder")!=null && CardButton(manager,"Add Blue folder")!=null &&
                 CardButton(manager,"Add Plum folder")!=null && CardButton(manager,"Add Afterglow")==null,"file holder filters");
@@ -564,6 +582,11 @@ namespace WinWid
                     Shot(host.Manager,"gallery");
                     var radios=System.Threading.Tasks.Task.Run(()=>Engine.Radios()).Result;
                     Console.WriteLine("Radio states "+radios[0]+" "+radios[1]);
+                    try {
+                        var network=System.Threading.Tasks.Task.Run(()=>Engine.WifiName()).Result;
+                        Check(network.Length<=64 && !network.Any(c=>char.IsControl(c)||Widget.Bidi(c)),"safe Wi-Fi status");
+                        Console.WriteLine("Connected Wi-Fi name available: "+(network.Length>0));
+                    } catch(AggregateException) {Console.WriteLine("Wi-Fi name unavailable on this system");}
                     Check(radios.Length==3 && radios[0]<=2 && radios[1]<=2,"read-only radio states");
                     using(var panel=Faces.Render(Widget.Gallery().First(w=>w.Kind=="controls"),new Size(392,240),DateTime.Now,false))
                         panel.Save("bin/controls.png",ImageFormat.Png);

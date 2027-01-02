@@ -44,6 +44,7 @@ namespace WinWid
         internal Rectangle Displayed;
         readonly int period;
         long last = -1;
+        string lastCpu;
         internal DesktopButtons Controls;
         internal FileHolder Holder;
         readonly WidgetHost host;
@@ -80,6 +81,11 @@ namespace WinWid
             if(check && Holder!=null) Holder.Place(desktop);
             if (check && Controls!=null) Controls.Place(desktop,bounds,false);
             if (Surface != null && bucket == last) return;
+            if(Item.Kind=="cpu") {
+                var reading=Engine.Expand("{cpu} {uptime}",now);
+                if(Surface!=null && last!=-1 && reading==lastCpu) { last=bucket; return; }
+                lastCpu=reading;
+            }
             using (var image = Faces.Render(Item,bounds.Size,now,false))
             {
                 if (Surface == null)
@@ -94,7 +100,7 @@ namespace WinWid
                 }
                 else {
                     Surface.Draw(image);
-                    if(Controls!=null && last==-1 && (Item.Kind=="media" || Item.Kind=="room" || Item.TimerFace)) Controls.Paint(Item);
+                    if(Controls!=null && last==-1 && (Item.Kind=="media" || Item.Kind=="room" || Item.Kind=="note" || Item.TimerFace)) Controls.Paint(Item);
                 }
             }
             last = bucket;
@@ -114,7 +120,7 @@ namespace WinWid
         public void Dispose()
         {
             Detach();
-
+            Item.ReleaseAnimation();
         }
     }
 
@@ -122,6 +128,7 @@ namespace WinWid
     {
         readonly WidgetStore store;
         internal readonly DesktopPins Pins;
+        internal readonly Updates Releases;
         readonly EventWaitHandle show;
         readonly NotifyIcon tray = new NotifyIcon();
         readonly Icon icon = ClockFace.TrayIcon();
@@ -142,6 +149,9 @@ namespace WinWid
         int ticks;
         bool closing;
         bool countersDirty;
+        long retrySave;
+        string[] syncedFolders;
+        long syncTime;
 
         [System.Runtime.InteropServices.DllImport("user32")] static extern IntPtr GetForegroundWindow();
         [System.Runtime.InteropServices.DllImport("user32")] static extern bool GetWindowRect(IntPtr h,out Rectangle edges);
@@ -174,6 +184,8 @@ namespace WinWid
             {
                 string root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
                 directory = Path.Combine(root,"WinWid","Data");
+                LocalFiles.Protect(directory);
+                Diagnostics.Directory=directory;
                 string old = Path.Combine(root,"Still");
                 if (!File.Exists(Path.Combine(directory,"widgets.json")) &&
                     (File.Exists(Path.Combine(old,"widgets.json")) || File.Exists(Path.Combine(old,"clock.layout"))))
@@ -200,6 +212,18 @@ namespace WinWid
             tray.MouseDoubleClick += delegate(object sender, MouseEventArgs e) {
                 if (e.Button == MouseButtons.Left) OpenManager();
             };
+            Releases=new Updates(directory,show!=null);
+            var update=new ToolStripMenuItem("View update on GitHub",null,delegate {Releases.View();}) {Visible=false};
+            menu.Items.Insert(3,update);
+            Releases.Changed+=delegate {
+                if(closing) return;
+                update.Visible=Releases.Available;
+                if(Releases.Available) update.Text="View WinWid "+Releases.Latest+" on GitHub";
+            };
+            Releases.Notice+=delegate {
+                if(!closing) tray.ShowBalloonTip(8000,"WinWid "+Releases.Latest+" is available",
+                    "Open WinWid settings to see the release and download it.",ToolTipIcon.Info);
+            };
             tray.Visible = true;
             QuickPanel.Changed+=ControlsChanged;
             Playback.Changed+=MediaChanged;
@@ -215,12 +239,12 @@ namespace WinWid
                     }
                     if(s.Item.Animated) {
                         moving=true;
-                        try { s.Refresh(desktop,false); } catch(Exception) { s.Detach(); }
+                        try { s.Refresh(desktop,false); } catch(Exception ex) { Diagnostics.Warn("frame",ex);s.Detach(); }
                         continue;
                     }
                     if(s.Item.Kind!="media" || !s.Item.Marquee) continue;
                     moving=true;
-                    try {s.ScrollTitle();} catch(Exception) {s.Detach();}
+                    try {s.ScrollTitle();} catch(Exception ex) {Diagnostics.Warn("scroll",ex);s.Detach();}
                 }
                 if(Manager!=null && Manager.Visible) Manager.AnimateMedia();
                 if(!moving && (Manager==null || !Manager.Visible || !Manager.HasMarquee)) scroll.Stop();
@@ -229,13 +253,14 @@ namespace WinWid
                 if(desktop==null || closing || ActiveLayout!=null) return;
                 foreach(var s in sessions.Values) {
                     if(s.Item.Kind!="stopwatch" || !s.Item.Running || s.Item.Id==editingId) continue;
-                    try { s.Refresh(desktop,false); } catch(Exception) { s.Detach(); }
+                    try { s.Refresh(desktop,false); } catch(Exception ex) { Diagnostics.Warn("frame",ex);s.Detach(); }
                 }
                 AdjustTimer();
             };
             timer.Interval = 1000;
             timer.Tick += delegate {
                 FlushCounters();
+                Releases.Tick();
                 if (show != null && show.WaitOne(0)) OpenManager();
                 RefreshDesktop();
             };
@@ -254,7 +279,7 @@ namespace WinWid
             WidgetStore.ExportWorkspace(backup,Catalog);
             store.Save(state);
             Items=state.Items;
-            countersDirty=false;
+            Saved();
             Reconcile();
         }
 
@@ -292,7 +317,7 @@ namespace WinWid
                 copy.X=copy.Y=0;
                 next.Library.Add(copy);
             }
-            store.Save(next);
+            store.Save(next); Saved();
         }
 
         internal void OpenManager()
@@ -332,10 +357,20 @@ namespace WinWid
 
         void FlushCounters()
         {
-            if(!countersDirty) return;
+            if(!countersDirty || (!closing && retrySave>Widget.GetTickCount64())) return;
+            try { store.Save(Items); Saved(); }
+            catch(Exception e) {
+                Diagnostics.Warn("save counters",e);
+                bool first=retrySave==0;
+                retrySave=Widget.GetTickCount64()+30000;
+                if(first || closing) Ui.Alert(e);
+            }
+        }
+
+        void Saved()
+        {
             countersDirty=false;
-            try { store.Save(Items); }
-            catch(Exception e) { Ui.Alert(e); }
+            retrySave=0;
         }
 
         void ControlsChanged()
@@ -355,7 +390,7 @@ namespace WinWid
             session.Invalidate();
             if(desktop!=null && editingId!=item.Id) {
                 try {session.Refresh(desktop,false);}
-                catch(Exception) {session.Detach();}
+                catch(Exception ex) {Diagnostics.Warn("redraw",ex);session.Detach();}
             }
             if(Manager!=null && Manager.Visible) Manager.RefreshPreview(item);
             if(item.Marquee) scroll.Start();
@@ -363,7 +398,12 @@ namespace WinWid
 
         void SyncPins()
         {
-            if(!Pins.Sync(Items)) tray.ShowBalloonTip(5000,"WinWid","Windows could not update the visibility of some desktop items.",ToolTipIcon.Warning);
+            var folders=Items.Where(w=>w.Kind=="folder").Select(w=>w.Content).ToArray();
+            long now=Widget.GetTickCount64();
+            if(syncedFolders!=null && now-syncTime<30000 && syncedFolders.SequenceEqual(folders)) return;
+            syncedFolders=null;
+            if(Pins.Sync(Items)) {syncedFolders=folders;syncTime=now;}
+            else tray.ShowBalloonTip(5000,"WinWid","Windows could not update the visibility of some desktop items.",ToolTipIcon.Warning);
         }
         internal void SavePins(Widget item,string content,string name)
         {
@@ -372,7 +412,7 @@ namespace WinWid
             string previous=item.Content,oldName=item.Name;
             item.Content=content;
             item.Name=name;
-            try {store.Save(Items);}
+            try {store.Save(Items);Saved();}
             catch {item.Content=previous;item.Name=oldName;throw;}
             if(oldName!=name) Reconcile();
             else SyncPins();
@@ -388,7 +428,13 @@ namespace WinWid
                 return;
             }
             if(item.Kind=="note") {
-                if(handlingNote || button>item.Lines.Length || ActiveEditor!=null || (Manager!=null && !Manager.Enabled)) return;
+                if(handlingNote || ActiveEditor!=null || (Manager!=null && !Manager.Enabled)) return;
+                if(button==Faces.PreviousPage || button==Faces.NextPage) {
+                    item.NotePage=Math.Max(0,Math.Min(item.LastNotePage,item.NoteStart/Faces.Rows(item)+(button==Faces.NextPage?1:-1)));
+                    Redraw(item);
+                    return;
+                }
+                if(button>item.Lines.Length) return;
                 var draft=item.Copy();
                 handlingNote=true;
                 try {
@@ -427,7 +473,7 @@ namespace WinWid
             }
             else if (replacement == null) next.Remove(original);
             else next[next.IndexOf(original)] = replacement;
-            try { store.Save(next); }
+            try { store.Save(next); Saved(); }
             catch (Exception e)
             {
                 MessageBox.Show("Could not save changes.\n" + e.Message, "WinWid", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -483,7 +529,7 @@ namespace WinWid
             }
             string error = null;
             try { RefreshWallpaper(check); }
-            catch(Exception ex) { StopWallpaper(); error=ex.Message; }
+            catch(Exception ex) { Diagnostics.Warn("wallpaper",ex);StopWallpaper(); error=ex.Message; }
             if (desktop != null)
                 foreach (var s in sessions.Values)
                 {
@@ -493,7 +539,7 @@ namespace WinWid
                         s.Refresh(desktop, check);
 
                     }
-                    catch (Exception e) { s.Detach(); error = e.Message; }
+                    catch (Exception e) { Diagnostics.Warn("surface",e);s.Detach(); error = e.Message; }
                 }
             status.Text = error != null ? "Widget unavailable" : desktop == null && Items.Count > 0 ?
                 "Waiting for Explorer" : Items.Count + " on desktop";

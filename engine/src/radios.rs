@@ -56,6 +56,41 @@ fn worker(task: Option<Pending>) -> windows::core::Result<Vec<u8>> {
     Ok(result)
 }
 
+// Only read a currently connected WLAN. Do not list remembered or nearby SSIDs.
+pub fn wifi_name() -> EngineResult<Vec<u8>> {
+    use windows::Networking::Connectivity::{NetworkConnectivityLevel, NetworkInformation};
+    let unavailable = "Wi-Fi name unavailable";
+    unsafe { RoInitialize(RO_INIT_MULTITHREADED).map_err(|_| unavailable)? };
+    let _apartment = Apartment;
+    for profile in NetworkInformation::GetConnectionProfiles().map_err(|_| unavailable)? {
+        if profile.IsWlanConnectionProfile().unwrap_or(false)
+            && profile
+                .GetNetworkConnectivityLevel()
+                .map_err(|_| unavailable)?
+                != NetworkConnectivityLevel::None
+        {
+            let name = profile
+                .WlanConnectionProfileDetails()
+                .and_then(|w| w.GetConnectedSsid())
+                .map_err(|_| unavailable)?
+                .to_string_lossy();
+            let safe: String = name
+                .chars()
+                .filter(|c| {
+                    !c.is_control()
+                        && !matches!(*c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+                })
+                .take(32)
+                .collect();
+            if safe.trim().is_empty() {
+                return Err(unavailable);
+            }
+            return Ok(safe.into_bytes());
+        }
+    }
+    Ok(Vec::new())
+}
+
 pub fn request(data: &[u8]) -> EngineResult<Vec<u8>> {
     let error = "Radio access is unavailable.";
     match data {

@@ -74,7 +74,7 @@ unsafe extern "C" fn winwid_transform(
     y: i32,
     out: *mut Matrix3x2,
 ) -> i32 {
-    if !geo.valid() || out.is_null() || w == 0 || h == 0 {
+    if !geo.valid() || out.is_null() || !out.is_aligned() || w == 0 || h == 0 {
         return -1;
     }
     let (x, y) = (x as f32, y as f32);

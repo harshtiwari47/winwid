@@ -1,4 +1,12 @@
-# Architecture · 0.23
+# Architecture · 0.24
+
+## Local storage and updates
+
+[LocalFiles.cs](../src/LocalFiles.cs) holds ancestor handles during path validation, refuses reparse points and uses a checked handle for local reads. Writes create a unique temporary file in the destination directory and flush it before replacement. The Data directory grants full access to the account, SYSTEM and administrators. Exported files inherit the destination directory's permissions. [DesktopPins.cs](../src/DesktopPins.cs) reloads the journal under a per-user mutex and changes attributes on the verified file handle. Explorer actions and final renames still involve paths.
+
+[Engine.cs](../src/Engine.cs) checks the native library against a SHA-256 digest embedded in the host at build time, then loads its absolute path with dependencies restricted to System32. Replacing both binaries defeats that check. The release checksum covers the installer separately.
+
+[Updates.cs](../src/Updates.cs) checks the latest stable GitHub release over HTTPS on a worker. It accepts a numeric three-part tag and builds the link using a fixed repository URL. It stores the last announced version or opt-out locally. The app never runs an installer on its own.
 
 ## Rust engine
 
