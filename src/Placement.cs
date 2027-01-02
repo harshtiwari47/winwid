@@ -72,7 +72,7 @@ namespace WinWid
         internal Rectangle Read(Rectangle fallback)
         {
             if (!File.Exists(file)) return fallback;
-            string[] fields = File.ReadAllText(file).Trim().Split(' ');
+            string[] fields = System.Text.Encoding.UTF8.GetString(WidgetStore.ReadBytes(file,1024)).Trim().Split(' ');
             int x, y, width;
             if (fields.Length != 4 || fields[0] != "v1" ||
                 !int.TryParse(fields[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out x) ||
@@ -86,11 +86,8 @@ namespace WinWid
 
         internal void Save(Rectangle r)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(file));
-            string tmp = file + ".tmp";
-            File.WriteAllText(tmp, string.Format(CultureInfo.InvariantCulture, "v1 {0} {1} {2}", r.X, r.Y, r.Width));
-            if (File.Exists(file)) File.Replace(tmp, file, null);
-            else File.Move(tmp, file);
+            var bytes=System.Text.Encoding.UTF8.GetBytes(string.Format(CultureInfo.InvariantCulture,"v1 {0} {1} {2}",r.X,r.Y,r.Width));
+            LocalFiles.Write(file,s=>s.Write(bytes,0,bytes.Length));
         }
     }
 }
