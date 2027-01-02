@@ -32,6 +32,7 @@ namespace WinWid
 
         internal void Preview(Graphics g,Size size,Point point)
         {
+            Engine.EnsureLoaded();
             Marshal.ThrowExceptionForHR(winwid_transform(Geometry,size.Width,size.Height,point.X,point.Y,m));
             var state=g.Save();
             using(var matrix=new Matrix(m[0],m[1],m[2],m[3],m[4],m[5])) {

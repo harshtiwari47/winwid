@@ -61,6 +61,7 @@ namespace WinWid
             builtin=Array.IndexOf(Widget.LoopData,source);
             if(builtin>=0) return;
             data=Engine.GifFrames(source);
+            if(data.Length<12) throw new InvalidDataException("Truncated GIF.");
             width=BitConverter.ToInt32(data,0);
             height=BitConverter.ToInt32(data,4);
             int count=BitConverter.ToInt32(data,8);

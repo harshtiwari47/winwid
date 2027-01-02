@@ -24,6 +24,7 @@ try {
     }
     & .\build.ps1
     Set-WinWidReleaseSignature '.\bin\winwid_engine.dll'
+    & .\build.ps1 -UseSignedEngine
     Set-WinWidReleaseSignature '.\bin\WinWid.exe'
     & .\package.ps1 -UseSignedBuild
     Set-WinWidReleaseSignature '.\dist\WinWid-Setup.msi'
