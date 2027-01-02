@@ -114,7 +114,10 @@ namespace WinWid
             // Preserve decoded art when layout changes. Only the card dimensions changed.
             var ready=new Dictionary<Widget,GifClip>();
             foreach(var card in cards) {
-                if(card.Preview.Clip!=null) ready[card.Item]=card.Preview.Clip;
+                if(card.Preview.Clip!=null) {
+                    ready[card.Item]=card.Preview.Clip;
+                    card.Preview.Clip=null;
+                }
                 Drop(card);
             }
             cards.Clear();
@@ -148,10 +151,11 @@ namespace WinWid
                 if(section!=null) section.Count++;
                 if(column==0) rowStarts.Add(i);
                 var previewItem=w.Animated?w.Copy():w;
-                if(w.Animated) ready.TryGetValue(w,out previewItem.Clip);
+                if(w.Animated && ready.TryGetValue(w,out previewItem.Clip)) ready.Remove(w);
                 cards.Add(new Card { Item=w,Preview=previewItem,Period=w.Period,
                     Row=rowStarts.Count-1,Top=y,Left=column++ });
             }
+            foreach(var clip in ready.Values) clip.Dispose();
             int total=items.Length==0?0:y+height+8;
             int room=Width-(total>Height?SystemInformation.VerticalScrollBarWidth+6:0);
             width=Math.Max(1,(room-Gap*(columns-1))/columns);

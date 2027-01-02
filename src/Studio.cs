@@ -27,6 +27,7 @@ namespace WinWid
             {"text","Good {greeting}\n{time}"},{"html",Example},{"photo",""},{"gallery",""},{"gif",""},{"folder",""}
         };
         bool switching;
+        Font contentFont;
 
         internal Studio(Widget draft, bool editing, IEnumerable<Widget> others = null, Func<Studio,bool> saveDesign = null, bool library = false)
         {
@@ -388,7 +389,12 @@ namespace WinWid
             theme.AccessibleName=paper?"Text color preset":"Image fit";
             caption.Width=k=="pomodoro"?415:text?116:180;
             caption.Text=k=="pomodoro"?"Session length in minutes" : gallery ? "Slide show" : k=="note" ? "One item per line" : k=="gif" ? "Animated GIF" : photo ? "Picture" : html ? "Template" : paper ? "Content" : k=="countdown" ? "Target date" : "Quick sizes";
-            content.Font=Ui.Font(html?14:16);
+            int pixels=html?14:16;
+            if(contentFont==null || contentFont.Size!=pixels) {
+                var old=contentFont;
+                content.Font=contentFont=Ui.Font(pixels);
+                if(old!=null) old.Dispose();
+            }
             content.MaxLength=html ? 65536 : 500;
             content.Text=photo || k=="folder" ? "" : Result.Content.Replace("\r\n","\n").Replace("\n","\r\n");
             theme.Visible=paper || photo;
@@ -532,7 +538,11 @@ namespace WinWid
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) timer.Dispose();
+            if (disposing) {
+                timer.Dispose();
+                Result.ReleaseAnimation();
+                if(contentFont!=null) { contentFont.Dispose(); contentFont=null; }
+            }
             base.Dispose(disposing);
         }
     }

@@ -256,7 +256,7 @@ impl Widget {
                 return Err("Select 2 to 10 images.");
             }
             for slide in slides {
-                photo::bitmap(slide.as_bytes())?;
+                photo::validate(slide.as_bytes())?;
             }
             return Ok(());
         }
@@ -264,7 +264,7 @@ impl Widget {
             if self.theme > 1 {
                 return Err("Invalid picture layout.");
             }
-            photo::bitmap(self.content.as_bytes())?;
+            photo::validate(self.content.as_bytes())?;
             return Ok(());
         }
         if self.content.chars().any(forbidden) {

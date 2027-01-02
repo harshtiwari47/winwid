@@ -35,17 +35,25 @@ namespace WinWid
         internal GifClip Clip;
         internal GifClip AnimationClip {
             get {
-                if(Clip==null || Clip.Source!=Content) Clip=new GifClip(Content);
+                if(Clip!=null && Clip.Source!=Content) ReleaseAnimation();
+                if(Clip==null) Clip=new GifClip(Content);
                 return Clip;
             }
         }
         internal int AnimationIndex { get { return Animated?AnimationClip.Index(GetTickCount64()):0; } }
-        internal void ReleaseAnimation() { Clip=null; }
+        internal void ReleaseAnimation() { if(Clip!=null) Clip.Dispose(); Clip=null; }
     }
 
     // A single reusable Windows bitmap for each active loop. Only Rust decodes untrusted files.
-    internal sealed class GifClip
+    internal sealed class GifClip : IDisposable
     {
+        public void Dispose()
+        {
+            if(current!=null) current.Dispose();
+            if(backdrop!=null) backdrop.Dispose();
+            current=backdrop=null;
+            shown=-1;
+        }
         internal readonly string Source;
         readonly byte[] data;
         readonly int builtin;

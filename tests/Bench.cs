@@ -32,6 +32,12 @@ namespace WinWid
             Measure("OpenSpot crowded",20,()=>Widget.OpenSpot(crowded,new Size(360,180)));
             var note=new Widget("note","Today",string.Join("\n",Enumerable.Repeat("Some text",40)),1);
             Measure("Note row layout",2000,()=>Faces.NoteBox(note,note.Bounds.Size,2));
+            var sample=Widget.Gallery().First(w=>w.IsSticker && w.Content.Length!=0);
+            using(var bytes=new System.IO.MemoryStream()) {
+                new System.Runtime.Serialization.Json.DataContractJsonSerializer(typeof(Widget)).WriteObject(bytes,sample);
+                var package=bytes.ToArray();
+                Measure("Built-in sticker validation",5,()=>Engine.Package(package));
+            }
             var cpu=new Widget("cpu","CPU");
             Measure("CPU frame",60,()=>{using(var frame=Faces.Render(cpu,cpu.Bounds.Size,DateTime.Now,false)) {}});
             var clock=new Widget("clock","Clock");

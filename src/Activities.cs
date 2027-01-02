@@ -74,9 +74,17 @@ namespace WinWid
         internal int NotePage;
         internal int LastNotePage { get { return Math.Max(0,Lines.Length-1)/Faces.Rows(this); } }
         internal int NoteStart { get { return Math.Min(NotePage,LastNotePage)*Faces.Rows(this); } }
+        string noteSource;
+        string[] noteLines;
         internal string[] Lines {
-            get { return Content.Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries)
-                .Where(s=>s.Trim().Length>0).ToArray(); }
+            get {
+                if(noteLines==null || noteSource!=Content) {
+                    noteLines=Content.Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries)
+                        .Where(s=>!string.IsNullOrWhiteSpace(s)).ToArray();
+                    noteSource=Content;
+                }
+                return noteLines;
+            }
         }
         internal string[] Actions {
             get {

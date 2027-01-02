@@ -136,7 +136,12 @@ namespace WinWid
             Check(saved.Name=="Projects","folder name survives restart");
             Check(saved.Content==other+"\n"+directory && File.ReadAllText(file)=="original","reorder and unpin persist and preserve originals");
             WidgetStore.Export(Path.Combine(directory,"files.winwid"),saved);
-            WidgetStore.ExportWorkspace(Path.Combine(directory,"local.winwid-backup"),reloaded.State);
+            string backup=Path.Combine(directory,"local.winwid-backup");
+            File.Copy(reloaded.FileName,backup);
+            bool refused=false;
+            try {WidgetStore.ReadBackup(backup);} catch(InvalidDataException) {refused=true;}
+            Check(refused,"backup cannot introduce local file pins");
+            WidgetStore.ExportWorkspace(backup,reloaded.State);
             Check(WidgetStore.Import(Path.Combine(directory,"files.winwid")).Content=="" &&
                 !File.ReadAllText(Path.Combine(directory,"local.winwid-backup")).Contains("Ideas.md"),"portable exports omit pinned paths");
             target.Pin(new[]{file,Path.GetFullPath("README.md"),Path.GetFullPath("LICENSE"),
@@ -431,6 +436,10 @@ namespace WinWid
                 int actions=name=="Glassmorphism"?16:10;
                 Check(manager.Controls.OfType<GalleryPanel>().Single().AccessibilityObject.GetChildCount()==actions,"filter "+name);
             }
+            manager.ApplyFilters("Stickers",null);
+            Wait(300);
+            Shot(manager,"stickers");
+            Check(manager.Controls.OfType<GalleryPanel>().Single().AccessibilityObject.GetChildCount()>=6,"sticker gallery");
             manager.ApplyFilters("Files","Glassmorphism");
             Check(CardButton(manager,"Add Glass folder")!=null && CardButton(manager,"Add Blue folder")!=null &&
                 CardButton(manager,"Add Plum folder")!=null && CardButton(manager,"Add Afterglow")==null,"file holder filters");

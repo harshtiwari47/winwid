@@ -97,7 +97,7 @@ namespace WinWid
         {
             var copy=(Widget)MemberwiseClone();
             copy.Lift=0;
-            copy.ReleaseAnimation();
+            copy.Clip=null; // The source owns its render buffers.
             return copy;
         }
 
@@ -337,7 +337,13 @@ namespace WinWid
                     {
                         var candidate = Placement.Fit(new Rectangle(x, y, fitted.Width, fitted.Height), area);
                         var pad = Rectangle.Inflate(candidate, 12, 12);
-                        int overlap = areas.Select(a => Rectangle.Intersect(a, pad)).Sum(r => r.Width * r.Height);
+                        int overlap = 0;
+                        foreach (var occupied in areas) {
+                            if (!occupied.IntersectsWith(pad)) continue;
+                            var intersection = Rectangle.Intersect(occupied, pad);
+                            overlap += intersection.Width * intersection.Height;
+                            if (overlap >= least) break; // Later ties never win.
+                        }
                         if (overlap == 0) return candidate;
                         if (overlap < least) { least = overlap; best = candidate; }
                     }

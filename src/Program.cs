@@ -44,6 +44,7 @@ namespace WinWid
         internal Rectangle Displayed;
         readonly int period;
         long last = -1;
+        string lastCpu;
         internal DesktopButtons Controls;
         internal FileHolder Holder;
         readonly WidgetHost host;
@@ -80,6 +81,11 @@ namespace WinWid
             if(check && Holder!=null) Holder.Place(desktop);
             if (check && Controls!=null) Controls.Place(desktop,bounds,false);
             if (Surface != null && bucket == last) return;
+            if(Item.Kind=="cpu") {
+                var reading=Engine.Expand("{cpu} {uptime}",now);
+                if(Surface!=null && last!=-1 && reading==lastCpu) { last=bucket; return; }
+                lastCpu=reading;
+            }
             using (var image = Faces.Render(Item,bounds.Size,now,false))
             {
                 if (Surface == null)
@@ -114,7 +120,7 @@ namespace WinWid
         public void Dispose()
         {
             Detach();
-
+            Item.ReleaseAnimation();
         }
     }
 
@@ -143,6 +149,9 @@ namespace WinWid
         int ticks;
         bool closing;
         bool countersDirty;
+        long retrySave;
+        string[] syncedFolders;
+        long syncTime;
 
         [System.Runtime.InteropServices.DllImport("user32")] static extern IntPtr GetForegroundWindow();
         [System.Runtime.InteropServices.DllImport("user32")] static extern bool GetWindowRect(IntPtr h,out Rectangle edges);
@@ -270,7 +279,7 @@ namespace WinWid
             WidgetStore.ExportWorkspace(backup,Catalog);
             store.Save(state);
             Items=state.Items;
-            countersDirty=false;
+            Saved();
             Reconcile();
         }
 
@@ -308,7 +317,7 @@ namespace WinWid
                 copy.X=copy.Y=0;
                 next.Library.Add(copy);
             }
-            store.Save(next);
+            store.Save(next); Saved();
         }
 
         internal void OpenManager()
@@ -348,10 +357,20 @@ namespace WinWid
 
         void FlushCounters()
         {
-            if(!countersDirty) return;
+            if(!countersDirty || (!closing && retrySave>Widget.GetTickCount64())) return;
+            try { store.Save(Items); Saved(); }
+            catch(Exception e) {
+                Diagnostics.Warn("save counters",e);
+                bool first=retrySave==0;
+                retrySave=Widget.GetTickCount64()+30000;
+                if(first || closing) Ui.Alert(e);
+            }
+        }
+
+        void Saved()
+        {
             countersDirty=false;
-            try { store.Save(Items); }
-            catch(Exception e) { Ui.Alert(e); }
+            retrySave=0;
         }
 
         void ControlsChanged()
@@ -379,7 +398,12 @@ namespace WinWid
 
         void SyncPins()
         {
-            if(!Pins.Sync(Items)) tray.ShowBalloonTip(5000,"WinWid","Windows could not update the visibility of some desktop items.",ToolTipIcon.Warning);
+            var folders=Items.Where(w=>w.Kind=="folder").Select(w=>w.Content).ToArray();
+            long now=Widget.GetTickCount64();
+            if(syncedFolders!=null && now-syncTime<30000 && syncedFolders.SequenceEqual(folders)) return;
+            syncedFolders=null;
+            if(Pins.Sync(Items)) {syncedFolders=folders;syncTime=now;}
+            else tray.ShowBalloonTip(5000,"WinWid","Windows could not update the visibility of some desktop items.",ToolTipIcon.Warning);
         }
         internal void SavePins(Widget item,string content,string name)
         {
@@ -388,7 +412,7 @@ namespace WinWid
             string previous=item.Content,oldName=item.Name;
             item.Content=content;
             item.Name=name;
-            try {store.Save(Items);}
+            try {store.Save(Items);Saved();}
             catch {item.Content=previous;item.Name=oldName;throw;}
             if(oldName!=name) Reconcile();
             else SyncPins();
@@ -449,7 +473,7 @@ namespace WinWid
             }
             else if (replacement == null) next.Remove(original);
             else next[next.IndexOf(original)] = replacement;
-            try { store.Save(next); }
+            try { store.Save(next); Saved(); }
             catch (Exception e)
             {
                 MessageBox.Show("Could not save changes.\n" + e.Message, "WinWid", MessageBoxButtons.OK, MessageBoxIcon.Warning);

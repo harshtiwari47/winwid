@@ -143,6 +143,7 @@ namespace WinWid
             try {
                 StartWallpaper(id,next.FitNexus);
                 store.Save(next);
+                Saved();
             } catch {
                 StopWallpaper();
                 throw;
