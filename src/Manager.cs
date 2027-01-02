@@ -62,7 +62,14 @@ namespace WinWid
             settings.AccessibleName="Settings";
             galleryTab.Glyph="gallery";
             desktopTab.Glyph="move";
-            tips.SetToolTip(settings,"Settings");
+            Action badge=delegate {
+                settings.Filled=host.Releases.Available;
+                tips.SetToolTip(settings,settings.Filled?host.Releases.Status:"Settings");
+                settings.Invalidate();
+            };
+            host.Releases.Changed+=badge;
+            Disposed+=delegate {host.Releases.Changed-=badge;};
+            badge();
             tips.SetToolTip(import,"Import");
             foreach(var button in new[]{galleryTab,personalTab,desktopTab,create,settings,import,arrangeAll}) button.BackColor=Color.White;
             Controls.Add(collections);
@@ -239,7 +246,7 @@ namespace WinWid
                         Add(folder);
                         break;
                     }
-                    if(!saved && !item.Minimal && item.Collection==null && (item.Kind=="gallery" || item.Kind=="photo" ||
+                    if(!saved && !item.Minimal && item.Collection==null && (item.Kind=="gallery" || (item.Kind=="photo" && (!item.IsSticker || item.Content.Length==0)) ||
                         (item.Kind=="gif" && !item.Animated) || item.Kind=="note" || item.Kind=="countdown" || item.Kind=="text")) Configure(null,item.Copy());
                     else Add(item.Copy());
                     break;

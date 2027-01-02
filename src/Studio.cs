@@ -278,6 +278,12 @@ namespace WinWid
             alignment.SelectedIndexChanged+=delegate{Result.Variant=alignment.SelectedIndex;UpdateDraft();};
             Controls.Add(alignment);
             transparent=Ui.Button(this,"Transparent",815,408,136,32,delegate {
+                if(Result.Kind=="photo") {
+                    Result.Variant=Result.IsSticker?0:1;
+                    if(Result.IsSticker) {theme.SelectedIndex=1;radius.Value=0;Result.Radius=0;}
+                    UpdateDraft();
+                    return;
+                }
                 opacity.Value=opacity.Value==0?100:0;
                 if(!Result.Foreground.HasValue) Result.Foreground=opacity.Value==0?0xFFFFFF:0x242528;
                 else if(opacity.Value!=0 && Result.Foreground==0xFFFFFF && Result.Theme!=5 && !Result.Background.HasValue)
@@ -370,7 +376,8 @@ namespace WinWid
             isPhoto=photo;
             foreach(var c in fontFields) c.Visible=!photo;
             bool text=k=="text";
-            glassInk.Visible=alignment.Visible=transparent.Visible=text;
+            glassInk.Visible=alignment.Visible=text;
+            transparent.Visible=text || k=="photo";
             themeLabel.Visible=photo;
             theme.SetBounds(paper?793:526,paper?288:356,148,30);
             ink.Visible=!photo;
@@ -388,12 +395,12 @@ namespace WinWid
             theme.Items.Clear();
             theme.Items.AddRange(photo ? new[]{"Fill & crop","Fit inside"} : Faces.Themes);
             theme.SelectedIndex=Result.Theme;
-            help.Text=k=="controls" ? "Click Wi-Fi or Bluetooth to change radio state. Do not disturb opens Notifications. The battery bar opens power settings." :
+            help.Text=k=="controls" ? "Click Wi-Fi or Bluetooth to switch it on or off. Right-click Wi-Fi for the full network name and network settings." :
                 k=="charge" ? "Shows battery level and charging status. Click the bar to open Windows power settings." :
                 k=="folder" ? "Pinned desktop icons hide until unpinned. Hover and click the title to rename the holder. Exports omit file paths." : k=="gif" ? "Choose a local animated GIF up to 8 MiB, 960 px per side, 160 frames and 16 million total pixels. The animation loops automatically." : photo ? "Fill crops the edges to cover the frame. Fit shows the full image. Exported widgets include a copy of your photo." :
                 html ? "Use main with h1, p or small. Inline styles accept hex colors, pixel sizes and font weight. Scripts and links are disabled." :
                 k=="text" ? "Use Insert live value to add the time, date, calendar progress, memory usage or battery level at the cursor." :
-                k=="note" ? "The preview shows how much text fits. Increase the height for longer notes." :
+                k=="note" ? "Use + on the desktop to add the newest item at the top. Use the arrows to browse pages." :
                 k=="countdown" ? "Choose an event name and date. After the event the widget shows the days since it happened." :
                 k=="counter" ? "Use −, Reset and + on the desktop to update your count." :
                 k=="water" ? "Track up to eight glasses. Press Reset on the desktop to start over." :
@@ -474,7 +481,7 @@ namespace WinWid
                 Result.Content=content.Text.Replace("\r\n","\n");
             bool picture=Result.Kind=="photo";
             photoInfo.Text=Result.Kind=="gif"?(Result.Animated?"Animation included. Choose another GIF to replace it.":"Choose a local animated GIF."):Result.Kind=="gallery"?(Result.Content.Length==0?"Select 2 to 10 local PNG or JPEG images.":Result.Slides.Length+" photos included. Add, remove or reorder them.") : picture ? (Result.Content.Length==0 ? "Choose a local PNG or JPEG up to 20 MiB." :
-                "Photo attached. A copy is saved with your widget.") : "";
+                Result.IsSticker?"Transparent frame. Choose a PNG with clear edges for a cutout.":"Photo attached. A copy is saved with your widget.") : "";
             summary.Text=Result.Category+"     /     "+Result.Width+" × "+Result.Height+" px";
             foreach(var button in presets) {
                 button.Selected=Result.Bounds.Size.Equals(button.Tag);
@@ -501,7 +508,7 @@ namespace WinWid
             borderInk.Text=Swatch("Edge",Result.BorderColor);
             glassInk.Selected=Result.GlassInk;
             glassInk.Invalidate();
-            transparent.Selected=Result.Opacity==0;
+            transparent.Selected=Result.Kind=="photo"?Result.IsSticker:Result.Opacity==0;
             transparent.Invalidate();
             preview.Period=Result.Period;
             gradient.Visible=Result.Effect==1 || Result.Effect>=Widget.FirstMaterial;

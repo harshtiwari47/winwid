@@ -36,9 +36,16 @@ namespace WinWid
             int capacity=Math.Max(2,(int)((widget.Height*.95f-NoteHeader(widget.Width,widget.Height))/35));
             return Math.Min(Math.Min(12,capacity),Math.Max(3,widget.Lines.Length));
         }
+        // A 500-character note can never use these indices for editable rows.
+        internal const int PreviousPage=501,NextPage=502;
         internal static Rectangle NoteBox(Widget w,Size s,int index)
         {
             float header=NoteHeader(s.Width,s.Height);
+            if(index==PreviousPage || index==NextPage) {
+                int side=(int)Math.Min(header*.82f,s.Width*.11f);
+                return new Rectangle((int)(s.Width*(index==PreviousPage?.46f:.73f))-side/2,
+                    (int)(header-side)/2,side,side);
+            }
             if(index==0) {
                 int d=(int)Math.Min(header*.74f,s.Width*.135f);
                 return new Rectangle((int)(s.Width*.94f)-d,(int)(header-d)/2,d,d);
@@ -50,8 +57,12 @@ namespace WinWid
         internal static int Hit(Widget w,Size size,Point p)
         {
             if(w.Kind=="note") {
-                int n=Math.Min(w.Lines.Length,Rows(w));
-                for(int i=0;i<=n;i++) if(NoteBox(w,size,i).Contains(p)) return i;
+                if(w.LastNotePage>0) {
+                    if(NoteBox(w,size,PreviousPage).Contains(p)) return PreviousPage;
+                    if(NoteBox(w,size,NextPage).Contains(p)) return NextPage;
+                }
+                int start=w.NoteStart,n=Math.Min(w.Lines.Length-start,Rows(w));
+                for(int i=0;i<=n;i++) if(NoteBox(w,size,i).Contains(p)) return i==0?0:start+i;
             } else for(int i=0;i<(w.Kind=="controls"?5:w.Kind=="charge"?1:3);i++) {
                 if(w.Kind=="media" && !Playback.Available(i)) continue;
                 if(ControlBox(w,size,i).Contains(p)) return i;
@@ -62,7 +73,18 @@ namespace WinWid
         {
             var lines=w.Lines;
             Color ink=w.Foreground.HasValue?Rgb(w.Foreground.Value):w.Theme==5?Color.White:Ink;
-            int n=Math.Min(Rows(w),lines.Length);
+            int start=w.NoteStart,n=Math.Min(Rows(w),lines.Length-start);
+            if(w.LastNotePage>0) {
+                for(int index=PreviousPage;index<=NextPage;index++) {
+                    var box=NoteBox(w,s,index);
+                    float x=box.Left+box.Width*.5f,y=box.Top+box.Height*.5f;
+                    float a=box.Width*.16f,dx=index==PreviousPage?a:-a;
+                    bool enabled=index==PreviousPage?start>0:start+n<lines.Length;
+                    Box(g,Color.FromArgb(enabled?30:10,ink),box.Left,box.Top,box.Width,box.Height,box.Width/2f);
+                    using(var pen=new Pen(Color.FromArgb(enabled?255:85,ink),Math.Max(1,a*.46f)) {StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round})
+                        g.DrawLines(pen,new[]{new PointF(x+dx*.45f,y-a),new PointF(x-dx*.55f,y),new PointF(x+dx*.45f,y+a)});
+                }
+            }
             for(int i=0;i<=n;i++) {
                 Rectangle r=NoteBox(w,s,i);
                 if(i==0) {
@@ -73,7 +95,7 @@ namespace WinWid
                     }
                     continue;
                 }
-                bool done=lines[i-1].StartsWith("✓ ",StringComparison.Ordinal);
+                bool done=lines[start+i-1].StartsWith("✓ ",StringComparison.Ordinal);
                 Box(g,Color.FromArgb(done?24:81,Color.White),r.X,r.Y,r.Width,r.Height,r.Height*.22f);
                 float d=Math.Min(r.Width*.065f,r.Height*.49f),x0=r.X+d*.5f,y0=r.Y+(r.Height-d)/2;
                 using(var pen=new Pen(Color.FromArgb(180,ink),Math.Max(1,d*.1f))) {
@@ -83,7 +105,7 @@ namespace WinWid
                         g.DrawLines(pen,new[]{new PointF(x0+.2f*d,y0+.48f*d),new PointF(x0+.44f*d,y0+.7f*d),new PointF(x0+.8f*d,y0+.27f*d)});
                     } else g.DrawEllipse(pen,x0,y0,d,d);
                 }
-                string line=done?lines[i-1].Substring(2):lines[i-1];
+                string line=done?lines[start+i-1].Substring(2):lines[start+i-1];
                 using(var font=w.Type(Math.Max(2,Math.Min(r.Height*.68f,Math.Min(r.Height*.53f,r.Width*.072f)*(w.Scale==0?1:w.Scale*.01f))),false,done))
                 using(var fmt=new StringFormat {LineAlignment=StringAlignment.Center,Trimming=StringTrimming.EllipsisCharacter,FormatFlags=StringFormatFlags.NoWrap})
                 using(var brush=new SolidBrush(Color.FromArgb(done?150:255,ink)))
@@ -183,7 +205,11 @@ namespace WinWid
                 // separate the labels from their backgrounds. Only hit regions live here.
                 using(var g=Graphics.FromImage(bitmap))
                 using(var hit=new SolidBrush(Color.FromArgb(1,0,0,0))) {
-                    int n=w.Kind=="note"?Math.Min(w.Lines.Length,Faces.Rows(w))+1:w.Kind=="controls"?5:w.Kind=="charge"?1:3;
+                    if(w.Kind=="note" && w.LastNotePage>0) {
+                        g.FillRectangle(hit,Faces.NoteBox(w,size,Faces.PreviousPage));
+                        g.FillRectangle(hit,Faces.NoteBox(w,size,Faces.NextPage));
+                    }
+                    int n=w.Kind=="note"?Math.Min(w.Lines.Length-w.NoteStart,Faces.Rows(w))+1:w.Kind=="controls"?5:w.Kind=="charge"?1:3;
                     for(int i=0;i<n;i++) {
                         if(w.Kind=="media" && !Playback.Available(i)) continue;
                         var r=w.Kind=="note"?Faces.NoteBox(w,size,i):Faces.ControlBox(w,size,i);
@@ -203,6 +229,10 @@ namespace WinWid
         {
             if(m.Msg==0x21) { m.Result=(IntPtr)3; return; }
             if(m.Msg==0x20) { Cursor.Current=Cursors.Hand; m.Result=(IntPtr)1; return; }
+            if(m.Msg==0x205 && item.Kind=="controls" && Hit(new Point(unchecked((int)m.LParam.ToInt64())))==0) {
+                QuickPanel.WifiDetails();
+                return;
+            }
             if(m.Msg==0x201 || m.Msg==0x202) {
                 int point=unchecked((int)m.LParam.ToInt64());
                 int hit=Hit(new Point((short)point,(short)(point>>16)));

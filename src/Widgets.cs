@@ -199,6 +199,10 @@ namespace WinWid
                 Poster("Little steps","Small steps still count.",1,0xD4EBD4,0x153E35),
                 Poster("North star","Trust your direction.",2,0x242044,0xFCF5E5),
                 Poster("Slow down","One thing at a time.",3,0xFFD7E1,0x552541),
+                Sticker("Moon wings","sticker:butterfly"),
+                Sticker("Headphone cat","sticker:headphones"),
+                Sticker("Glass escape","sticker:escape"),
+                Sticker("Your sticker",""),
                 new Widget("gif","Upload your GIF") { Height=204, Radius=24 },
                 Animation("Golden tide","tide"),Animation("In orbit","orbit"),
                 Animation("Happy bloom","bloom"),Animation("Fireflies","fireflies"),
@@ -214,6 +218,11 @@ namespace WinWid
             };
         }
 
+        internal bool IsSticker { get { return Kind=="photo" && Variant==1; } }
+        static Widget Sticker(string name,string content)
+        {
+            return new Widget("photo",name,content,1) { Width=250,Height=250,Radius=0,Variant=1 };
+        }
         static Widget Pocket(string name,int tint)
         {
             return new Widget("folder",name) {Width=272,Height=222,Background=tint,Radius=28};
@@ -253,7 +262,7 @@ namespace WinWid
                     case "legacy": return "Disabled template";
                     case "gif": return "Animated GIF";
                     case "quote": return "Motivation";
-                    case "photo": return "Image";
+                    case "photo": return IsSticker?"Sticker":"Image";
                     case "world": return "Time zones";
                     case "analog": return "Clock";
                     case "day": return "Day progress";
@@ -419,7 +428,7 @@ namespace WinWid
             var portable=state.WithWallpaper(state.Wallpaper);
             portable.Items=state.Items.Select(Portable).ToList();
             portable.Library=state.Library.Select(Portable).ToList();
-            Write(CheckLocal(path),portable);
+            Write(path,portable);
         }
 
         static Widget Portable(Widget w)
@@ -435,14 +444,14 @@ namespace WinWid
             if(!string.Equals(Path.GetExtension(path),".winwid-backup",StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Select a WinWid backup.");
             var state=Engine.Workspace(ReadBytes(path,64*1024*1024));
-            foreach(var w in state.Items.Concat(state.Library)) if(w.Kind=="folder") w.Content="";
+            if(state.Items.Concat(state.Library).Any(w=>w.Kind=="folder" && w.Content.Length>0))
+                throw new InvalidDataException("Portable backups cannot include local file pins.");
             state.Check();
             return state;
         }
 
         internal static void Export(string path, Widget w)
         {
-            CheckLocal(path);
             if (!new[]{".winwid",".still"}.Contains(Path.GetExtension(path).ToLowerInvariant()))
                 throw new InvalidDataException("Use the .winwid file extension.");
             if (w.Kind == "legacy") throw new InvalidDataException("Convert the disabled widget to a safe template first.");
@@ -488,49 +497,26 @@ namespace WinWid
             if (!IsPhoto(Path.GetExtension(path).ToLowerInvariant())) throw new InvalidDataException("Choose JPEG or PNG.");
             return Engine.Photo(ReadBytes(path,20*1024*1024));
         }
-        internal static string CheckLocal(string path)
+        internal static byte[] ReadBytes(string path, int limit)
         {
-            string full = Path.GetFullPath(path);
-            if (full.StartsWith(@"\\") || full.IndexOf(':',2) >= 0 ||
-                new DriveInfo(Path.GetPathRoot(full)).DriveType == DriveType.Network)
-                throw new InvalidDataException("Choose a local file.");
-            return full;
-        }
-        static byte[] ReadBytes(string path, int limit)
-        {
-            string full = CheckLocal(path);
-            using (var stream = File.OpenRead(full))
-            {
-                if (stream.Length > limit) throw new InvalidDataException("File is too large.");
-                using (var reader = new BinaryReader(stream)) return reader.ReadBytes((int)stream.Length);
-            }
-        }
-
-        static void Write<T>(string path, T state)
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(path));
-            string tmp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            try
-            {
-                using (var stream = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write))
-                    new DataContractJsonSerializer(typeof(T)).WriteObject(stream, state);
-                if (new FileInfo(tmp).Length > (state is Workspace ? 64L : 24L)*1024*1024)
-                    throw new InvalidDataException("Storage limit reached. Choose a smaller photo.");
-                if (!File.Exists(path)) File.Move(tmp,path);
-                else {
-                    // A scanner or preview may briefly hold the previous file. Retry only
-                    // sharing violations and ERROR_UNABLE_TO_REMOVE_REPLACED, never delete it.
-                    for(int attempt=0;;attempt++) {
-                        try { File.Replace(tmp,path,null); break; }
-                        catch(IOException ex) {
-                            int code=ex.HResult&0xffff;
-                            if(attempt>=3 || (code!=32 && code!=1175) || !File.Exists(tmp)) throw;
-                            System.Threading.Thread.Sleep(15<<attempt);
-                        }
-                    }
+            using(var stream=LocalFiles.Read(path)) {
+                if(stream.Length>limit) throw new InvalidDataException("File is too large.");
+                var data=new byte[(int)stream.Length];
+                for(int offset=0;offset<data.Length;) {
+                    int read=stream.Read(data,offset,data.Length-offset);
+                    if(read==0) throw new EndOfStreamException();
+                    offset+=read;
                 }
+                return data;
             }
-            finally { if (File.Exists(tmp)) File.Delete(tmp); }
+        }
+        static void Write<T>(string path,T state)
+        {
+            LocalFiles.Write(path,stream=>{
+                new DataContractJsonSerializer(typeof(T)).WriteObject(stream,state);
+                if(stream.Length>(state is Workspace?64L:24L)*1024*1024)
+                    throw new InvalidDataException("Storage limit reached. Choose a smaller photo.");
+            });
         }
     }
 }

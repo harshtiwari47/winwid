@@ -24,7 +24,10 @@ namespace WinWid
                     float header=NoteHeader(W,H);
                     float size=Math.Min(W*.073f,header*.48f);
                     string count=n.ToString()+(n==1?" item":" items");
-                    if(H>W*.68f) {
+                    if(w.LastNotePage>0) {
+                        Label(w.Name,.055f,header*.11f/H,.335f,header*.78f/H,ink,true,true,factor:.54f);
+                        Label((w.NoteStart/Rows(w)+1)+"/"+(w.LastNotePage+1),.518f,header*.19f/H,.154f,header*.62f/H,ink,true,factor:.52f);
+                    } else if(H>W*.68f) {
                         Label(w.Name,.07f,header*.09f/H,.67f,header*.53f/H,ink,true,true,factor:.59f);
                         Label(count,.073f,header*.60f/H,.66f,header*.32f/H,ink,false,true,factor:.60f);
                     } else {

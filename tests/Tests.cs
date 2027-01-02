@@ -40,6 +40,14 @@ namespace WinWid
                     using(var recovered=new DesktopPins(desktop,dir)) recovered.Sync(new Widget[0]);
                     Check(!hidden(folder),"restart ledger restores unpinned desktop items");
                     pins.Sync(new[]{second});
+                    pins.Sync(new[]{first});
+                    File.Move(file,file+".saved");
+                    File.WriteAllText(file,"replacement");
+                    File.SetAttributes(file,FileAttributes.Hidden);
+                    pins.Sync(new Widget[0]);
+                    Check(hidden(file),"replacement identity keeps its own attributes");
+                    File.Delete(file);
+                    File.Move(file+".saved",file);
                 }
                 Check(!hidden(folder) && File.ReadAllText(file)=="content","exit restores icons with paths intact");
             } finally {
@@ -48,8 +56,50 @@ namespace WinWid
             }
         }
 
-        static void Main()
+        static void LocalSecurity()
         {
+            string dir=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"safe-"+Guid.NewGuid().ToString("N"));
+            string path=Path.Combine(dir,"data.txt");
+            LocalFiles.Protect(dir);
+            try {
+                Check(Directory.GetAccessControl(dir).AreAccessRulesProtected,"private data directory");
+                LocalFiles.Write(path,s=>s.WriteByte(7));
+                Check(File.GetAccessControl(path).GetAccessRules(true,true,typeof(System.Security.Principal.SecurityIdentifier)).Count==3,
+                    "workspace inherits private permissions");
+                try {LocalFiles.Write(path,s=>{s.WriteByte(9);throw new IOException("interrupted");});} catch(IOException) {}
+                Check(File.ReadAllBytes(path).Single()==7 && Directory.GetFiles(dir).Length==1,"failed atomic write preserves data and cleans temp");
+                bool rejected=false;
+                try {WidgetStore.ReadBytes(path,0);} catch(InvalidDataException) {rejected=true;}
+                Check(rejected,"bounded input stream");
+                rejected=false;
+                using(var bad=new MemoryStream(new byte[]{42})) {
+                    try {Engine.Verify(bad);} catch(InvalidDataException) {rejected=true;}
+                }
+                Check(rejected,"reject mismatched engine digest");
+                string link=Environment.GetEnvironmentVariable("WINWID_TEST_JUNCTION");
+                if(!string.IsNullOrEmpty(link)) {
+                    rejected=false;
+                    try {using(var local=new LocalFiles(Path.Combine(link,"test.png"))) {}} catch(IOException){rejected=true;}
+                    Check(rejected && !FilePins.Available(link),"reject junction and child paths");
+                }
+            } finally {File.Delete(path);Directory.Delete(dir);}
+        }
+
+        static Version Release(string tag,bool preview)
+        {
+            var json="{\"tag_name\":\""+tag+"\",\"draft\":false,\"prerelease\":"+(preview?"true":"false")+"}";
+            using(var data=new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json))) return Updates.Parse(data);
+        }
+        static void Main(string[] args)
+        {
+            if(args.Contains("--check-github")) {Console.WriteLine("Latest stable release "+Updates.Fetch());return;}
+            Check(Release("v0.24.0",false)>new Version("0.9.2"),"numeric update comparison");
+            foreach(var tag in new[]{"v1.2.3","v1.2.3-beta","v1.2.3/other","https://invalid.example","v1.2.3.4"}) {
+                bool rejected=false;
+                try {Release(tag,tag=="v1.2.3");} catch(InvalidDataException) {rejected=true;}
+                Check(rejected,"reject untrusted or preview tag "+tag);
+            }
+            LocalSecurity();
             DesktopVisibility();
             var start = new Rectangle(-1040, 120, 360, 180);
             Check(Placement.Drag(start, Grip.Move, 100, -30) == new Rectangle(-940, 90, 360, 180), "move");
@@ -311,6 +361,12 @@ namespace WinWid
                 }
                 Check(QuickPanel.Destination(2)=="ms-settings:notifications" && QuickPanel.Destination(3)=="ms-settings:" &&
                     QuickPanel.Destination(4)=="ms-settings:powersleep" && QuickPanel.Destination(5)==null,"settings destinations bounded");
+                foreach(var sticker in designs.Where(w=>w.IsSticker && w.Content.Length>0)) {
+                    WidgetStore.Export(path+".winwid",sticker);
+                    var stickerCopy=WidgetStore.Import(path+".winwid");
+                    using(var image=Faces.Render(stickerCopy,new Size(240,160),DateTime.Now,false))
+                        Check(stickerCopy.IsSticker && image.GetPixel(4,80).A==0 && image.GetPixel(120,80).A>0,"transparent sticker "+copy.Name);
+                }
                 var notePreview=designs.First(w=>w.Kind=="note");
                 foreach(var dimensions in new[]{new Size(312,340),new Size(360,180),new Size(240,100)}) {
                     notePreview.Bounds=new Rectangle(Point.Empty,dimensions);
@@ -370,7 +426,7 @@ namespace WinWid
                 var customText=WidgetStore.Import(path+".winwid");
                 Check(customText.Family==1 && customText.Style==3 && customText.Variant==2 && customText.Opacity==0,
                     "transparent text round trip");
-                Check(designs.Length==90 && !designs.Any(w=>w.Kind=="room"),"room retired from new designs");
+                Check(designs.Length==94 && !designs.Any(w=>w.Kind=="room"),"room retired from new designs");
                 foreach(string name in Widget.Packs.Skip(Widget.MaterialPackOffset)) {
                     var pack=designs.Where(w=>w.Label==name).ToArray();
                     Check(pack.Length==5,"five designs for "+name);

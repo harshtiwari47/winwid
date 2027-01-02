@@ -9,7 +9,7 @@ namespace WinWid
         void OpenSettings()
         {
             using(var page=new Form {Text="WinWid settings",BackColor=Color.White,Font=Ui.Font(14),
-                ClientSize=new Size(590,602),StartPosition=FormStartPosition.CenterParent,
+                ClientSize=new Size(590,646),StartPosition=FormStartPosition.CenterParent,
                 FormBorderStyle=FormBorderStyle.FixedDialog,ShowInTaskbar=false,MinimizeBox=false,MaximizeBox=false})
             {
                 page.Paint+=(s,e)=>{
@@ -59,12 +59,33 @@ namespace WinWid
                 });
                 Ui.Label(page,"Privacy",60,319,430,36,18,true);
                 Ui.Label(page,"WinWid stores your layout and photos in %LOCALAPPDATA%\\WinWid\\Data. "+
-                    "It sends no analytics. Windows supplies system readings and media details. "+
+                    "Update checks contact GitHub without sending your widgets or network name. "+
                     "Backups exclude pinned paths, track details and cover art.",26,355,535,90,14).ForeColor=Ui.Muted;
                 Ui.Label(page,"About WinWid",60,467,420,36,18,true);
-                Ui.Label(page,"Version "+Application.ProductVersion+"    ·    Windows x64    ·    MIT license",26,506,536,27,14,true);
-                Ui.Label(page,"By Harsh Tiwari and WinWid contributors. Third-party notices are included in the installation folder.",26,535,528,48,14).ForeColor=Ui.Muted;
-                page.ShowDialog(this);
+                Ui.Label(page,"WinWid "+Application.ProductVersion+"    ·    Windows x64    ·    MIT license",26,505,536,27,14,true);
+                Ui.Label(page,"By Harsh Tiwari and WinWid contributors. Third-party notices are included in the installation folder.",26,587,528,48,13).ForeColor=Ui.Muted;
+                var releases=host.Releases;
+                var status=Ui.Label(page,"",27,533,350,24,14);
+                var automatic=new CheckBox {Text="Check automatically",Checked=releases.Automatic,Bounds=new Rectangle(28,560,300,24)};
+                page.Controls.Add(automatic);
+                automatic.Click+=delegate {
+                    try {releases.Automatic=automatic.Checked;}
+                    catch(Exception error) {automatic.Checked=releases.Automatic;Ui.Alert(error);}
+                };
+                var action=Ui.Button(page,"",382,536,180,40,delegate {
+                    if(releases.Available) releases.View(); else releases.Check();
+                });
+                Action refresh=delegate {
+                    status.Text=releases.Status;
+                    status.ForeColor=releases.Available?Ui.Accent:Ui.Muted;
+                    action.Text=releases.Available?"View release":"Check for updates";
+                    action.Enabled=!releases.Busy;
+                    action.Filled=releases.Available;
+                    action.Invalidate();
+                };
+                refresh();
+                releases.Changed+=refresh;
+                try {page.ShowDialog(this);} finally {releases.Changed-=refresh;}
             }
         }
     }

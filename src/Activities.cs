@@ -71,6 +71,9 @@ namespace WinWid
                 (seconds/60%60).ToString("00")+":"+(seconds%60).ToString("00");
         }
         internal static string SplitTime(long ms) { return Duration(ms/1000)+"."+(ms%1000/10).ToString("00"); }
+        internal int NotePage;
+        internal int LastNotePage { get { return Math.Max(0,Lines.Length-1)/Faces.Rows(this); } }
+        internal int NoteStart { get { return Math.Min(NotePage,LastNotePage)*Faces.Rows(this); } }
         internal string[] Lines {
             get { return Content.Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries)
                 .Where(s=>s.Trim().Length>0).ToArray(); }
@@ -146,11 +149,12 @@ namespace WinWid
                 string value=entry.Text.Trim();
                 if(value.Length==0){warning.Text="Enter item text first.";return;}
                 if(done.Checked) value="✓ "+value;
-                if(i<0) lines.Add(value); else lines[i]=value;
+                if(i<0) {lines.Insert(0,value);i=0;} else lines[i]=value;
             }
             var updated=string.Join("\n",lines);
             if(updated.Length>500){warning.Text="Shorten your note to 500 characters.";return;}
             draft.Content=updated;
+            draft.NotePage=Math.Min(draft.LastNotePage,i/Faces.Rows(draft));
             try { draft.Validate(); DialogResult=DialogResult.OK; }
             catch(Exception e) {warning.Text=e.Message;}
         }
