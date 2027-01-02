@@ -287,8 +287,19 @@ namespace WinWid
                 dial=WidgetStore.Import(path+".winwid");
                 var designs=Widget.Gallery();
                 foreach(var control in designs.Where(w=>w.Kind=="controls" || w.Kind=="charge")) {
-                    WidgetStore.Export(path+".winwid",control);
-                    Check(WidgetStore.Import(path+".winwid").Kind==control.Kind,"controls round trip "+control.Name);
+                    var customPanel=control.Copy();
+                    customPanel.Family=2;
+                    customPanel.Style=3;
+                    WidgetStore.Export(path+".winwid",customPanel);
+                    var imported=WidgetStore.Import(path+".winwid");
+                    Check(imported.Kind==control.Kind && imported.Family==2 && imported.Style==3,"controls round trip "+control.Name);
+                    using(var a=Faces.Render(control,control.Bounds.Size,DateTime.Now,false))
+                    using(var b=Faces.Render(imported,control.Bounds.Size,DateTime.Now,false)) {
+                        int differences=0;
+                        for(int x=0;x<a.Width;x+=2) for(int y=0;y<a.Height;y+=2)
+                            if(a.GetPixel(x,y)!=b.GetPixel(x,y)) differences++;
+                        Check(differences>60,"custom typography changes rendered pixels "+control.Name);
+                    }
                     foreach(var sz in new[]{new Size(240,100),new Size(240,960),new Size(960,100),control.Bounds.Size}) {
                         for(int i=0;i<control.Actions.Length;i++) {
                             var tile=Faces.ControlBox(control,sz,i);

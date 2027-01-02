@@ -53,7 +53,7 @@ namespace WinWid
                     var align=w.Variant==1?StringAlignment.Near:w.Variant==2?StringAlignment.Far:StringAlignment.Center;
                     var box=new RectangleF(area.Left,H*.733f,area.Width,H*.22f);
                     using(var fmt=new StringFormat {Alignment=align,LineAlignment=StringAlignment.Center,Trimming=StringTrimming.EllipsisCharacter})
-                    using(var type=Ui.Font(Math.Max(6,(int)Math.Min(H*.118f,W*.055f)),true))
+                    using(var type=w.Type(Math.Max(6,(int)Math.Min(H*.118f,W*.055f)),true))
                     using(var shade=new SolidBrush(Color.FromArgb(122,10,17,42)))
                     using(var tint=new SolidBrush(color)) {
                         box.Offset(0,1);

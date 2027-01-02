@@ -144,6 +144,18 @@ namespace WinWid
             Check(tray.Height>300 && Button(tray,"Next files").Enabled,"multi-page tray expands");
             Button(tray,"Done").PerformClick();
             Shot(tray,"file-pages");
+            Check(Button(tray,"Sort files").Enabled && !tray.Region.IsVisible(1,1),"folder outline and sort button");
+            var pins=FilePins.Paths(folder.Content);
+            var sorted=pins.OrderBy(Path.GetFileName,StringComparer.CurrentCultureIgnoreCase).ToArray();
+            tray.SortPins(0);
+            Check(FilePins.Paths(folder.Content).SequenceEqual(sorted),"sort all pages by name");
+            tray.SortPins(1);
+            Check(FilePins.Paths(folder.Content).SequenceEqual(sorted.Reverse()),"sort descending");
+            tray.SortPins(3);
+            Check(FilePins.Paths(folder.Content).OrderBy(p=>p).SequenceEqual(pins.OrderBy(p=>p)),"type sort preserves every path");
+            tray.SortPins(2);
+            Check(FilePins.Paths(folder.Content)[0]==directory && reloaded.Load("").Single(w=>w.Kind=="folder").Content==folder.Content,
+                "folders first persists on disk");
             Button(tray,"Next files").PerformClick();
             Check(Button(tray,"Previous files").Enabled,"browse later pins");
             target.Collapse();
@@ -555,6 +567,21 @@ namespace WinWid
                     Check(radios.Length==3 && radios[0]<=2 && radios[1]<=2,"read-only radio states");
                     using(var panel=Faces.Render(Widget.Gallery().First(w=>w.Kind=="controls"),new Size(392,240),DateTime.Now,false))
                         panel.Save("bin/controls.png",ImageFormat.Png);
+                    var battery=Widget.Gallery().First(w=>w.Kind=="charge");
+                    using(var bar=Faces.Render(battery,battery.Bounds.Size,DateTime.Now,false))
+                        bar.Save("bin/charge.png",ImageFormat.Png);
+                    foreach(string k in new[]{"controls","charge","clock","note","quote","folder"}) {
+                        using(var studio=new Studio(Widget.Gallery().First(w=>w.Kind==k),false)) {
+                            studio.Show(host.Manager);
+                            var face=studio.Controls.OfType<ComboBox>().Single(c=>c.AccessibleName=="Font family");
+                            face.SelectedIndex=1;
+                            using(var font=studio.Result.Type(16))
+                                Check(face.Visible && studio.Result.Family==1 && font.Name=="Georgia","font picker on "+k);
+                            Wait(65);
+                            if(k=="controls" || k=="note") Shot(studio,"type-"+k);
+                            studio.Close();
+                        }
+                    }
                     var initial=host.Manager.ClientSize;
                     host.Manager.ClientSize=new Size(1900,930);
                     Wait(600);
@@ -729,6 +756,8 @@ namespace WinWid
                     Check(restored.Items[0].Bounds == expected,"position restored after restart");
                     Wait(1400);
                     Check(restored.Session(restored.Items.Last()).Surface != null, "template reloaded");
+                    Check(restored.Manager==null && restored.Items.Count>0 && restored.Items.All(w=>restored.Session(w).Surface!=null),
+                        "restore all surfaces at startup without opening the manager");
                     foreach (var item in restored.Items.ToArray()) restored.Change(item,null);
                     Check(restored.Items.Count == 0,"remove last widget");
                     restored.OpenManager();

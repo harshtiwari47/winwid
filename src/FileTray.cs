@@ -1,7 +1,6 @@
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
-using System.Drawing.Text;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -16,7 +15,11 @@ namespace WinWid
         readonly Widget item;
         readonly Timer click=new Timer {Interval=SystemInformation.DoubleClickTime};
         readonly ToolTip tip=new ToolTip {InitialDelay=450,ReshowDelay=150};
-        readonly ActionButton editButton,add,back,next;
+        readonly ActionButton editButton,add,back,next,sort;
+        readonly ContextMenuStrip sortMenu=new ContextMenuStrip {ShowImageMargin=false,Font=Ui.Font(14)};
+        const int Tip=14;
+        Rectangle panel;
+        float tipAt;
         readonly Label pageLabel;
         readonly TextBox nameBox;
         readonly TrayButton rename;
@@ -35,7 +38,6 @@ namespace WinWid
                 // Transparent child windows sample siblings during animated resize.
                 // Paint a full opaque rectangle for every frame.
                 BackColor=Base;
-                Font=Ui.Font(14,true);
                 Click+=delegate {action();};
                 parent.Controls.Add(this);
                 parent.tip.SetToolTip(this,command);
@@ -51,6 +53,13 @@ namespace WinWid
                 using(var pen=new Pen(ink,1.8f){StartCap=LineCap.Round,EndCap=LineCap.Round}) {
                     int x=Width/2,y=Height/2;
                     if(symbol=="+") {g.DrawLine(pen,x-6,y,x+6,y);g.DrawLine(pen,x,y-6,x,y+6);}
+                    else if(symbol=="Sort") {
+                        g.DrawLine(pen,x-7,y-6,x+2,y-6);
+                        g.DrawLine(pen,x-7,y-1,x,y-1);
+                        g.DrawLine(pen,x-7,y+4,x-3,y+4);
+                        g.DrawLine(pen,x+5,y-5,x+5,y+7);
+                        g.DrawLines(pen,new[]{new Point(x+1,y+3),new Point(x+5,y+7),new Point(x+9,y+3)});
+                    }
                     else if(symbol=="Rename") {
                         g.TranslateTransform(x,y);g.RotateTransform(43);
                         g.DrawRectangle(pen,-2,-7,4,11);
@@ -76,7 +85,7 @@ namespace WinWid
         int direction;
         bool editing,modal;
         ExplorerMenu shell;
-        internal bool Busy {get{return nameBox.Visible || editing || modal || click.Enabled || pressed>=0;}}
+        internal bool Busy {get{return sortMenu.Visible || nameBox.Visible || editing || modal || click.Enabled || pressed>=0;}}
         internal bool Editing {get{return editing;}}
         protected override bool ShowWithoutActivation {get{return true;}}
         protected override CreateParams CreateParams {
@@ -94,7 +103,7 @@ namespace WinWid
             ClientSize=new Size(408,324);
             BackColor=Base;
             nameBox=new TextBox {Visible=false,MaxLength=48,Font=Ui.Font(17,true),BorderStyle=BorderStyle.None,
-                ForeColor=TextColor,BackColor=Faces.Hex("191C26"),Bounds=new Rectangle(25,21,245,26),AccessibleName="Folder name"};
+                ForeColor=TextColor,BackColor=Faces.Hex("191C26"),Bounds=new Rectangle(25,21,200,26),AccessibleName="Folder name"};
             Controls.Add(nameBox);
             nameBox.KeyDown+=delegate(object sender,KeyEventArgs e) {
                 if(e.KeyCode==Keys.Enter || e.KeyCode==Keys.Escape) {
@@ -103,6 +112,14 @@ namespace WinWid
                 }
             };
             rename=new TrayButton(this,"Rename","Rename folder",new Rectangle(220,17,29,29),BeginName);
+            sort=new TrayButton(this,"Sort","Sort files",new Rectangle(237,13,36,36),delegate {
+                CancelOpen();
+                if(FinishName(true)) sortMenu.Show(sort,0,sort.Height+4);
+            });
+            sortMenu.Items.Add("Name  A → Z",null,delegate {Run(()=>SortPins(0));});
+            sortMenu.Items.Add("Name  Z → A",null,delegate {Run(()=>SortPins(1));});
+            sortMenu.Items.Add("Folders first",null,delegate {Run(()=>SortPins(2));});
+            sortMenu.Items.Add("File type",null,delegate {Run(()=>SortPins(3));});
             add=new TrayButton(this,"+","Add files",new Rectangle(282,13,36,36),delegate {if(FinishName(true)) Pick();});
             editButton=new TrayButton(this,"Edit","Edit files",new Rectangle(327,13,65,36),delegate {
                 if(nameBox.Visible) {FinishName(true);return;}
@@ -122,24 +139,69 @@ namespace WinWid
             SetStyle(ControlStyles.StandardDoubleClick,true);
             Reload();
         }
+        // Construct the pointer and body as a single contour, then turn it toward the holder.
+        GraphicsPath Outline()
+        {
+            int width=(Math.Abs(direction)==1?panel.Width:panel.Height)-1;
+            int bottom=(Math.Abs(direction)==1?panel.Height:panel.Width)+Tip-1;
+            var path=new GraphicsPath();
+            const int d=52;
+            float x=tipAt;
+            path.AddArc(0,Tip,d,d,180,90);
+            path.AddLine(d/2,Tip,x-24,Tip);
+            path.AddBezier(x-24,Tip,x-10,Tip,x-6,1,x,1);
+            path.AddBezier(x,1,x+6,1,x+10,Tip,x+24,Tip);
+            path.AddArc(width-d,Tip,d,d,270,90);
+            path.AddArc(width-d,bottom-d,d,d,0,90);
+            path.AddArc(0,bottom-d,d,d,90,90);
+            path.CloseFigure();
+            using(var transform=direction==1?new Matrix(1,0,0,-1,0,bottom):
+                direction==2?new Matrix(0,1,-1,0,bottom,0):
+                direction==-2?new Matrix(0,1,1,0,0,0):new Matrix())
+                path.Transform(transform);
+            return path;
+        }
         void Fit()
         {
-            var parent=holder;
-            Height=(paths.Length<=3?192:307)+(paths.Length>6?43:0);
-            back.Top=next.Top=pageLabel.Top=Height-46;
-            back.Visible=next.Visible=pageLabel.Visible=paths.Length>6;
-            using(var outline=ClockFace.Rounded(ClientRectangle,22)) Region=new Region(outline);
-            var area=Screen.FromRectangle(parent.Bounds).WorkingArea;
-            int y=parent.Top-Height-8;
-            direction=1;
-            if(y<area.Top) {y=parent.Bottom+8;direction=-1;}
-            int x=parent.Left+(parent.Width-Width)/2;
-            if(y+Height>area.Bottom) {
-                y=parent.Top+(parent.Height-Height)/2;
-                x=parent.Right+Width+8<=area.Right?parent.Right+8:parent.Left-8-Width;
-            }
+            var area=Screen.FromRectangle(holder.Bounds).WorkingArea;
+            int h=(paths.Length<=3?192:307)+(paths.Length>6?43:0);
+            int cx=holder.Left+holder.Width/2,cy=holder.Top+holder.Height/2;
+            const int w=408,gap=3;
+            int above=holder.Top-area.Top,below=area.Bottom-holder.Bottom;
+            direction=above>=h+Tip+gap?1:below>=h+Tip+gap?-1:
+                area.Right-holder.Right>holder.Left-area.Left?-2:2;
+            bool side=Math.Abs(direction)==2;
+            panel=new Rectangle(direction==-2?Tip:0,direction==-1?Tip:0,w,h);
+            ClientSize=new Size(w+(side?Tip:0),h+(side?0:Tip));
+            int x=side?(direction==2?holder.Left-Width-gap:holder.Right+gap):cx-Width/2;
+            int y=side?cy-Height/2:(direction==1?holder.Top-Height-gap:holder.Bottom+gap);
             destination=new Point(Math.Max(area.Left,Math.Min(x,area.Right-Width)),
                 Math.Max(area.Top,Math.Min(y,area.Bottom-Height)));
+            tipAt=Math.Max(52,Math.Min((side?h:w)-52,side?cy-destination.Y:cx-destination.X));
+            using(var outline=Outline()) Region=new Region(outline);
+            nameBox.Location=new Point(panel.X+25,panel.Y+21);
+            rename.Top=panel.Y+17;
+            sort.Location=new Point(panel.X+237,panel.Y+13);
+            add.Location=new Point(panel.X+282,panel.Y+13);
+            editButton.Location=new Point(panel.X+327,panel.Y+13);
+            back.Location=new Point(panel.X+130,panel.Bottom-46);
+            next.Location=new Point(panel.X+246,panel.Bottom-46);
+            pageLabel.Location=new Point(panel.X+162,panel.Bottom-46);
+            back.Visible=next.Visible=pageLabel.Visible=paths.Length>PageSize;
+        }
+        internal void SortPins(int mode)
+        {
+            CancelOpen();
+            var compare=StringComparer.CurrentCultureIgnoreCase;
+            var ordered=mode==1?paths.OrderByDescending(Path.GetFileName,compare):
+                mode==2?paths.OrderByDescending(Directory.Exists).ThenBy(Path.GetFileName,compare):
+                mode==3?paths.OrderBy(p=>Directory.Exists(p)?"":Path.GetExtension(p),compare).ThenBy(Path.GetFileName,compare):
+                paths.OrderBy(Path.GetFileName,compare);
+            string content=string.Join("\n",ordered);
+            selection=-1;
+            first=0;
+            if(content==item.Content) Reload();
+            else holder.Commit(content);
         }
         internal void Reveal(float t)
         {
@@ -147,7 +209,8 @@ namespace WinWid
             Invalidate();
             float rest=1-t;
             float rise=rest*rest*(40-145*t);
-            Location=new Point(destination.X,destination.Y+direction*(int)Math.Round(rise));
+            int shift=Math.Sign(direction)*(int)Math.Round(rise);
+            Location=Math.Abs(direction)==1?new Point(destination.X,destination.Y+shift):new Point(destination.X+shift,destination.Y);
             Opacity=Math.Min(1,Math.Max(.01,t*1.6));
         }
         void Run(Action action)
@@ -202,7 +265,7 @@ namespace WinWid
         void Header()
         {
             using(var font=Ui.Font(19,true))
-                rename.Left=Math.Min(242,28+TextRenderer.MeasureText(item.Name,font,Size.Empty,
+                rename.Left=panel.X+Math.Min(198,28+TextRenderer.MeasureText(item.Name,font,Size.Empty,
                     TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding|TextFormatFlags.SingleLine).Width);
             editButton.Filled=editing || nameBox.Visible;
             editButton.Text=editButton.Filled?"Done":"Edit";
@@ -226,6 +289,7 @@ namespace WinWid
             next.Enabled=first+PageSize<paths.Length;
             pageLabel.Text=(first/PageSize+1)+" / "+Math.Max(1,(paths.Length+5)/PageSize);
             add.Enabled=paths.Length<FilePins.Limit;
+            sort.Enabled=paths.Length>1;
             Header();
             hover=pressed=-1;
             tip.SetToolTip(this,null);
@@ -255,7 +319,8 @@ namespace WinWid
             // Ask for the file type icon, without loading the file itself.
             ShellInfo info;
             folder=Directory.Exists(path);
-            SHGetFileInfo(path,folder?16u:128u,out info,Marshal.SizeOf(typeof(ShellInfo)),0x110);
+            if(folder) return null;
+            SHGetFileInfo(path,128u,out info,Marshal.SizeOf(typeof(ShellInfo)),0x110);
             if(info.Icon==IntPtr.Zero) return null;
             try {using(var icon=Icon.FromHandle(info.Icon)) return icon.ToBitmap();}
             finally {DestroyIcon(info.Icon);}
@@ -263,7 +328,7 @@ namespace WinWid
         Rectangle Tile(int i)
         {
             int count=Math.Min(3,paths.Length-first);
-            return new Rectangle(11+(3-count)*65+i%3*130,64+i/3*115,126,109);
+            return new Rectangle(11+(3-count)*65+i%3*130+panel.X,panel.Y+64+i/3*115,126,109);
         }
         int Hit(Point p)
         {
@@ -273,7 +338,7 @@ namespace WinWid
         protected override void OnPaintBackground(PaintEventArgs e)
         {
             e.Graphics.Clear(Base);
-            var middle=new Rectangle(0,58,Width,Height-(paths!=null && paths.Length>6?108:58));
+            var middle=new Rectangle(panel.X,panel.Y+58,panel.Width,panel.Height-(paths!=null && paths.Length>6?108:58));
             if(middle.Height>0) using(var wash=new LinearGradientBrush(middle,Faces.Hex("2A3041"),Base,90f))
                 e.Graphics.FillRectangle(wash,middle);
         }
@@ -312,21 +377,21 @@ namespace WinWid
             base.OnPaint(e);
             var g=e.Graphics;
             g.SmoothingMode=SmoothingMode.AntiAlias;
-            using(var rim=ClockFace.Rounded(new Rectangle(0,0,Width-1,Height-1),22))
-            using(var border=new Pen(Color.FromArgb(72,Color.White),2)) g.DrawPath(border,rim);
-            using(var line=new Pen(Color.FromArgb(28,Color.White))) g.DrawLine(line,18,58,Width-18,58);
+            using(var rim=Outline())
+            using(var border=new Pen(Color.FromArgb(65,Color.White),1.6f)) g.DrawPath(border,rim);
+            using(var line=new Pen(Color.FromArgb(28,Color.White))) g.DrawLine(line,panel.X+18,panel.Y+58,panel.Right-18,panel.Y+58);
             var flags=TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix|
                 TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis;
-            if(nameBox.Visible) Faces.Box(g,nameBox.BackColor,16,13,259,36,10);
+            if(nameBox.Visible) Faces.Box(g,nameBox.BackColor,panel.X+16,panel.Y+13,212,36,10);
             else using(var font=Ui.Font(19,true))
-                TextRenderer.DrawText(g,item.Name,font,new Rectangle(18,12,rename.Left-18,38),TextColor,
+                TextRenderer.DrawText(g,item.Name,font,new Rectangle(panel.X+18,panel.Y+12,rename.Left-panel.X-18,38),TextColor,
                     flags&~TextFormatFlags.HorizontalCenter);
             using(var label=Ui.Font(15))
             using(var small=Ui.Font(13)) {
                 if(paths.Length==0) {
-                    FolderIcon(g,182,72,44);
-                    TextRenderer.DrawText(g,"Drop files or folders",label,new Rectangle(10,118,388,24),TextColor,flags);
-                    TextRenderer.DrawText(g,"Pinned desktop icons return when unpinned",small,new Rectangle(10,143,388,21),Secondary,flags);
+                    FolderIcon(g,panel.X+182,panel.Y+72,44);
+                    TextRenderer.DrawText(g,"Drop files or folders",label,new Rectangle(panel.X+10,panel.Y+118,388,24),TextColor,flags);
+                    TextRenderer.DrawText(g,"Pinned desktop icons return when unpinned",small,new Rectangle(panel.X+10,panel.Y+143,388,21),Secondary,flags);
                 }
                 for(int i=0;i<PageSize && first+i<paths.Length;i++) {
                     int index=first+i;
@@ -339,7 +404,7 @@ namespace WinWid
                     float settle=(1-phase)*(1-phase)*(1-3.8f*phase);
                     int side=(int)((editing?43:61)*(1-.58f*settle))+(hot?3:0);
                     int top=y+(editing?2:6)+(int)(settle*20)-(hot?3:0);
-                    if(icons[i]==null) TextRenderer.DrawText(g,"Unavailable",small,new Rectangle(x,y+9,126,34),Color.LightSalmon,flags);
+                    if(!directories[i] && icons[i]==null) TextRenderer.DrawText(g,"Unavailable",small,new Rectangle(x,y+9,126,34),Color.LightSalmon,flags);
                     else if(directories[i]) FolderIcon(g,x+63-side/2,top,side);
                     else {
                         int width=Math.Min(side,editing?36:44);
@@ -382,7 +447,7 @@ namespace WinWid
         {
             base.OnMouseDown(e);
             CancelOpen();
-            if(e.Button==MouseButtons.Left && e.Y<56 && e.X<272) {BeginName();return;}
+            if(e.Button==MouseButtons.Left && e.Y<panel.Y+56 && e.X<panel.X+232 && panel.Contains(e.Location)) {BeginName();return;}
             if(nameBox.Visible && !FinishName(true)) return;
             pressed=Hit(e.Location);
             anchor=e.Location;
@@ -482,6 +547,7 @@ namespace WinWid
         {
             if(disposing) {
                 click.Dispose();
+                sortMenu.Dispose();
                 tip.Dispose();
                 foreach(var icon in icons) if(icon!=null) icon.Dispose();
             }

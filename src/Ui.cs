@@ -8,18 +8,19 @@ namespace WinWid
     internal static class Ui
     {
         internal static readonly Color Canvas = Faces.Hex("F7F7FC"), Ink = Faces.Hex("19212F"),
-            Muted = Faces.Hex("596578"), Border = Faces.Hex("DCE1E8"), Orange = Faces.Hex("FF723D"), Accent = Faces.Hex("6245E6");
+            Muted = Faces.Hex("475468"), Border = Faces.Hex("DCE1E8"), Orange = Faces.Hex("FF723D"), Accent = Faces.Hex("6245E6");
 
-        internal static readonly string Typeface=DefaultFace();
+        internal const string Typeface="Segoe UI";
+        internal static readonly string Body=DefaultFace();
         static string DefaultFace()
         {
-            const string preferred="Segoe UI Variable Text";
+            const string preferred="Segoe UI Semibold";
             using(var face=new Font(preferred,14,FontStyle.Regular,GraphicsUnit.Pixel))
                 return face.Name==preferred?preferred:"Segoe UI";
         }
         internal static Font Font(int px, bool strong = false)
         {
-            return new Font(Typeface,px,strong?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel);
+            return new Font(strong?Typeface:Body,px,strong?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel);
         }
 
         internal static Label Label(Control parent, string text, int x, int y, int width, int h, int size, bool strong = false)

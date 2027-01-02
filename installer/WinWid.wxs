@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="*" UpgradeCode="EC732B37-927B-48E7-96FD-F21B63D9A0A0"
-           Name="WinWid" Manufacturer="WinWid" Language="1033" Version="0.22.0">
+           Name="WinWid" Manufacturer="WinWid" Language="1033" Version="0.23.0">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited" Platform="x64"/>
     <MajorUpgrade DowngradeErrorMessage="A newer WinWid is installed." AllowSameVersionUpgrades="yes"/>
     <MediaTemplate EmbedCab="yes"/>
@@ -23,6 +23,14 @@
           </Component>
         </Directory>
       </Directory>
+      <Directory Id="StartupFolder">
+        <Component Id="StartOnSignIn" Guid="A35A78C3-9C2F-4347-9322-E344E9423621" Win64="yes">
+          <Shortcut Id="WinWidStartup" Name="WinWid" Target="[#WinWidExe]" Arguments="--startup"
+                    WorkingDirectory="INSTALLDIR" Icon="WinWid.ico" IconIndex="0"
+                    Description="Restore WinWid desktop widgets at sign-in"/>
+          <RegistryValue Root="HKCU" Key="Software\WinWid" Name="StartupShortcut" Type="integer" Value="1" KeyPath="yes"/>
+        </Component>
+      </Directory>
       <Directory Id="DesktopFolder">
         <Component Id="DesktopShortcut" Guid="24B590AC-BC10-44B5-AF73-B2F3DA9F2192" Win64="yes">
           <Shortcut Id="WinWidDesktop" Name="WinWid" Target="[#WinWidExe]" WorkingDirectory="INSTALLDIR"
@@ -40,6 +48,7 @@
     </Directory>
     <Feature Id="WinWidManager" Title="WinWid" Level="1">
       <ComponentRef Id="App"/>
+      <ComponentRef Id="StartOnSignIn"/>
       <ComponentRef Id="Shortcut"/>
       <ComponentRef Id="DesktopShortcut"/>
     </Feature>

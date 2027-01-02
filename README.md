@@ -14,6 +14,12 @@ Use Windows 10 or 11 x64 with .NET Framework 4.8. The installer includes the Rus
 2. Run **WinWid-Setup.exe** and choose **Install**, then **Launch**. You can also open **WinWid** from Start or the desktop shortcut. The executable is at `%LOCALAPPDATA%\WinWid\WinWid.exe`.
 3. On first launch WinWid looks for a previous Still layout and copies it into `%LOCALAPPDATA%\WinWid\Data\widgets.json`. It leaves the old layout alone. Older script widgets remain paused.
 
+## Restore at sign-in
+
+The installer adds a per-user WinWid shortcut to Windows Startup. When you sign in, WinWid loads your saved widgets and wallpaper in the background. Open the manager from the desktop shortcut or the tray icon. **Settings → Startup apps** opens Windows startup preferences. Quitting from the tray stops the widgets for the rest of the session unless you launch the app again.
+
+Upgrading under the same Windows account keeps the existing workspace in `%LOCALAPPDATA%\WinWid\Data\widgets.json`. The installer leaves that folder in place. Before changing computers, use **Settings → Export workspace**. Portable backups omit local file pins.
+
 ## Explore the gallery
 
 Browse sections such as Motivation, Animated GIFs, Timers, Clocks and Music. Combine **All functions** and **All styles** to narrow the results. For example, choose **Clocks** and **Glassmorphism** to see both Afterglow and Twilight focus. Clocks includes timers. Search also matches design names, functions and styles.
@@ -66,6 +72,7 @@ Under **Gallery → Quick controls**, add **Control Center** for a dark panel or
 Choose **Gallery → Files**, then add **Glass folder**, **Blue folder** or **Plum folder**. Drop up to 48 local files and folders onto the desktop widget. WinWid keeps their paths unchanged. While running, WinWid sets the Windows Hidden attribute on pinned items directly on your desktop. Unpin the last reference, remove the holder, or quit WinWid to restore the icons. Existing hidden items stay hidden. System items and reparse points are skipped. Explorer can still show hidden items if you enable **View → Show → Hidden items**.
 
 - Hover over the folder to open the file grid. Click the title or pencil to rename your holder. Press **Enter** or **Done** to save, or **Esc** to cancel.
+- Choose **Sort** beside the + button to order all pages by name (A–Z or Z–A), folders first or file type. The order is saved immediately. Use **Edit** to make manual changes.
 - Click a file to open it with Windows. Right-click for the classic Explorer menu. Commands such as Delete in this menu affect the original.
 - Double-click an item or select **Edit** to reorder or unpin it. The × button removes only the pin. Choose **Done** to return to browsing.
 - Drag an item to another folder to copy it there. A successful copy removes its pin. Cancel a drag to keep it.
@@ -108,7 +115,7 @@ Open **Settings** in the header for privacy information, the installed version a
 
 1. Open **My widgets → New category**. Give it a name such as *Focus* and choose its icon.
 2. Select **Create widget** or open a gallery preview. Customize the text, local photo or [restricted HTML/CSS template](docs/WIDGET_SDK.md). Use **Insert live value** for 34 placeholders including `{cpu}`, `{uptime}` and `{time}`.
-3. Adjust the size, text style, colors and border in the live preview. The app uses Segoe UI Variable Text when installed and falls back to Segoe UI. Custom text widgets offer nine font families. Set **Opacity** from 0 to 100%. Under **Finish**, choose Solid, Gradient, Glass or one of the four material styles. **Tint** sets the material accent. Glass highlights and reflections are drawn locally without capturing or blurring your desktop. For photo widgets, a background finish is visible where a fitted image leaves space. Enter a corner radius directly to override the automatic value. Choose **Auto** to restore it, or type **0** for square corners. Set the border to **0** for a borderless photo.
+3. Adjust the size, text style, colors and border in the live preview. WinWid uses Segoe UI with semibold labels. Text-based widgets, including Quick controls, offer nine font families. Set **Opacity** from 0 to 100%. Under **Finish**, choose Solid, Gradient, Glass or one of the four material styles. **Tint** sets the material accent. Glass highlights and reflections are drawn locally without capturing or blurring your desktop. For photo widgets, a background finish is visible where a fitted image leaves space. Enter a corner radius directly to override the automatic value. Choose **Auto** to restore it, or type **0** for square corners. Set the border to **0** for a borderless photo.
 4. Choose **Save to category** and select *Focus*. Click **+** on that saved design to add an independent desktop copy. To skip the library, use **Add to desktop** directly.
 
 Your categories appear under **My widgets**. If they don't fit, choose **More** and search by name. The selected category stays visible when you resize the window. Use **•••** beside a personal category's name to change the icon, rename it or delete it. Removing a saved design leaves desktop copies in place. A workspace holds up to 128 personal categories, 160 saved designs and 20 desktop widgets, within 64 MiB.

@@ -27,7 +27,7 @@ namespace WinWid
                 float size=Math.Min(Math.Min(H*height*.67f,W*(bold?.078f:.06f)),shortSide*(bold?.116f:.09f));
                 size=Math.Max(1,Math.Min(H*height*.77f,size*(w.Scale==0?1:w.Scale/100f)));
                 var rect=new RectangleF(x*W,y*H,width*W,height*H);
-                using(var type=new Font(Ui.Typeface,size,w.Style==0?(bold?FontStyle.Bold:FontStyle.Regular):(FontStyle)(w.Style-1),GraphicsUnit.Pixel))
+                using(var type=w.Type(size,bold))
                 using(var format=new StringFormat(StringFormat.GenericTypographic) {
                     LineAlignment=StringAlignment.Center,FormatFlags=StringFormatFlags.NoWrap|StringFormatFlags.NoClip })
                 using(var brush=new SolidBrush(w.Foreground.HasValue?Rgb(w.Foreground.Value):color)) {
@@ -162,8 +162,8 @@ namespace WinWid
                 }
                 using(var fmt=new StringFormat {Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center,Trimming=StringTrimming.EllipsisCharacter,FormatFlags=StringFormatFlags.NoWrap})
                 using(var brush=new SolidBrush(ink))
-                using(var header=Ui.Font(Math.Max(3,(int)(shortSide*(wide?.15f:.067f))),true))
-                using(var small=Ui.Font(Math.Max(3,(int)(shortSide*(wide?.113f:.052f))))) {
+                using(var header=w.Type(Math.Max(3,(int)(shortSide*(wide?.15f:.067f))),true))
+                using(var small=w.Type(Math.Max(3,(int)(shortSide*(wide?.113f:.052f))))) {
                     if(wide) {
                         fmt.Alignment=StringAlignment.Near;
                         canvas.DrawString(w.Name,header,brush,new RectangleF(.48f*W,.24f*H,.45f*W,.25f*H),fmt);

@@ -215,7 +215,6 @@ namespace WinWid
         ComboBox style,effect,family,alignment;
         ActionButton transparent,glassInk;
         NumericUpDown opacity;
-        Label typeface;
         ActionButton gradient;
         NumericUpDown scale;
         ActionButton ink,background,borderInk;
@@ -268,7 +267,6 @@ namespace WinWid
             Ui.Label(this,"Size & shape",550,82,215,36,18,true);
             typography=Ui.Label(this,"Typography",550,281,244,36,18,true);
             Ui.Label(this,"Colors & background",550,405,360,36,18,true);
-            typeface=Ui.Label(this,Ui.Typeface,517,345,165,41,15,true);
             themeLabel.SetBounds(516,321,161,24);
             theme.SetBounds(526,356,148,30);
             family=Choice("Font family",526,148,Widget.Fonts,Result.Family,i=>Result.Family=i);
@@ -372,17 +370,15 @@ namespace WinWid
             isPhoto=photo;
             foreach(var c in fontFields) c.Visible=!photo;
             bool text=k=="text";
-            glassInk.Visible=family.Visible=alignment.Visible=transparent.Visible=text;
-            fontFields[0].Visible=text;
-            themeLabel.Visible=!text;
-            theme.SetBounds(text?793:526,text?288:356,148,30);
+            glassInk.Visible=alignment.Visible=transparent.Visible=text;
+            themeLabel.Visible=photo;
+            theme.SetBounds(paper?793:526,paper?288:356,148,30);
             ink.Visible=!photo;
             borderInk.Left=photo?741:814;
             background.Width=borderInk.Width=photo?210:137;
-            themeLabel.Text=photo?"Image fit":paper?"Color preset":"Font";
-            typeface.Visible=!photo && !paper;
+            themeLabel.Text="Image fit";
             themeLabel.Top=321;
-            theme.AccessibleName=text?"Text color preset":"Color or photo fit";
+            theme.AccessibleName=paper?"Text color preset":"Image fit";
             caption.Width=k=="pomodoro"?415:text?116:180;
             caption.Text=k=="pomodoro"?"Session length in minutes" : gallery ? "Slide show" : k=="note" ? "One item per line" : k=="gif" ? "Animated GIF" : photo ? "Picture" : html ? "Template" : paper ? "Content" : k=="countdown" ? "Target date" : "Quick sizes";
             content.Font=Ui.Font(html?14:16);

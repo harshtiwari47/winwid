@@ -129,6 +129,7 @@ namespace WinWid
                 try {redraw();} catch {Collapse();return;}
                 if(t>=1) motion.Interval=100;
             }
+            if(phase<1 && away==0) return;
             var p=Cursor.Position;
             if(Tray.Busy || Dragging || Rectangle.Inflate(Bounds,9,9).Contains(p) ||
                 Rectangle.Inflate(Tray.Bounds,9,9).Contains(p)) {

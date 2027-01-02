@@ -95,8 +95,8 @@ namespace WinWid
                     using(var edge=new Pen(w.Border>0?Rgb(w.BorderColor):Color.FromArgb(107,Color.White),w.Border>0?w.Border:1.2f))
                         g.DrawPath(edge,path);
                 }
-                using(var font=new Font(Ui.Typeface,24*(w.Scale==0?100:w.Scale)/100f,w.Style==0?FontStyle.Bold:(FontStyle)(w.Style-1),GraphicsUnit.Pixel))
-                using(var small=Ui.Font(16))
+                using(var font=w.Type(24*(w.Scale==0?100:w.Scale)/100f,true))
+                using(var small=w.Type(17))
                 using(var brush=new SolidBrush(ink))
                 using(var sub=new SolidBrush(Color.FromArgb(204,ink)))
                 using(var fmt=new StringFormat {Trimming=StringTrimming.EllipsisCharacter,FormatFlags=StringFormatFlags.NoWrap,LineAlignment=StringAlignment.Center}) {

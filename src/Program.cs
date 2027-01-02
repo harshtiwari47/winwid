@@ -11,20 +11,21 @@ namespace WinWid
     static class Program
     {
         [STAThread]
-        static void Main()
+        static void Main(string[] args)
         {
+            bool startup = args.Length==1 && args[0]=="--startup";
             bool first;
             using (var instance = new Mutex(true, @"Local\WinWid.WidgetManager", out first))
             using (var show = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\WinWid.ShowManager"))
             {
-                if (!first) { show.Set(); return; }
+                if (!first) { if (!startup) show.Set(); return; }
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 try
                 {
                     using (var app = new WidgetHost(null, show))
                     {
-                        app.OpenManager();
+                        if (!startup) app.OpenManager();
                         Application.Run(app);
                     }
                 }

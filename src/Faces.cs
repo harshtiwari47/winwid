@@ -190,7 +190,6 @@ namespace WinWid
             {
                 if (string.IsNullOrEmpty(value)) return;
                 RectangleF r=new RectangleF(x*W,y*H,width*W,height*H);
-                var style=w.Style==0 ? (strong?FontStyle.Bold:FontStyle.Regular) : (FontStyle)(w.Style-1);
                 float size=Math.Max(1,r.Height*factor*(w.Scale==0 ? 1 : w.Scale/100f));
                 if (!fixedColor && w.Foreground.HasValue) color=Rgb(w.Foreground.Value);
                 using (var format=new StringFormat(StringFormat.GenericTypographic) {
@@ -201,7 +200,7 @@ namespace WinWid
                 using (var brush=new SolidBrush(color))
                 {
                     for (int pass=0;pass<6;pass++) {
-                        using(var font=new Font(w.Kind=="text"?Widget.Fonts[w.Family]:Ui.Typeface,size,style,GraphicsUnit.Pixel)) {
+                        using(var font=w.Type(size,strong)) {
                             SizeF measured=g.MeasureString(value,font,new SizeF(wrap?r.Width:100000,100000),format);
                             float fit=Math.Min(r.Width/Math.Max(1,measured.Width),r.Height/Math.Max(1,measured.Height));
                             if(wrap && pass==0) {

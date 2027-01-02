@@ -74,7 +74,7 @@ namespace WinWid
 
         static void Text(Graphics g,string value,float x,float y,float px,Color c,bool bold=false,StringAlignment align=StringAlignment.Center)
         {
-            using(var font=new Font(Ui.Typeface,Math.Max(5,px),bold?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel))
+            using(var font=new Font(bold?Ui.Typeface:Ui.Body,Math.Max(5,px),bold?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel))
             using(var b=new SolidBrush(c))
             using(var fmt=new StringFormat(StringFormat.GenericTypographic) {
                 Alignment=align, LineAlignment=StringAlignment.Center,FormatFlags=StringFormatFlags.NoWrap })

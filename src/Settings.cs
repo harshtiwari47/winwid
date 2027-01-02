@@ -9,15 +9,15 @@ namespace WinWid
         void OpenSettings()
         {
             using(var page=new Form {Text="WinWid settings",BackColor=Color.White,Font=Ui.Font(14),
-                ClientSize=new Size(590,535),StartPosition=FormStartPosition.CenterParent,
+                ClientSize=new Size(590,602),StartPosition=FormStartPosition.CenterParent,
                 FormBorderStyle=FormBorderStyle.FixedDialog,ShowInTaskbar=false,MinimizeBox=false,MaximizeBox=false})
             {
                 page.Paint+=(s,e)=>{
                     Icons.Draw(e.Graphics,"settings",25,22,30,Ui.Accent);
                     Icons.Draw(e.Graphics,"folder",26,91,24,Ui.Accent);
-                    Icons.Draw(e.Graphics,"minimal",26,258,24,Ui.Accent);
-                    Icons.Draw(e.Graphics,"gallery",26,406,24,Ui.Accent);
-                    using(var p=new Pen(Ui.Border)) foreach(var y in new[]{71,240,389}) e.Graphics.DrawLine(p,26,y,562,y);
+                    Icons.Draw(e.Graphics,"minimal",26,325,24,Ui.Accent);
+                    Icons.Draw(e.Graphics,"gallery",26,473,24,Ui.Accent);
+                    using(var p=new Pen(Ui.Border)) foreach(var y in new[]{71,240,307,456}) e.Graphics.DrawLine(p,26,y,562,y);
                 };
                 Ui.Label(page,"Settings",65,12,345,48,24,true);
                 page.CancelButton=Ui.Button(page,"Done",468,18,93,37,delegate{ page.Close(); });
@@ -51,13 +51,19 @@ namespace WinWid
                         } catch(Exception e){ Ui.Alert(e); }
                     }
                 }).Glyph="import";
-                Ui.Label(page,"Privacy",60,252,430,36,18,true);
+                Ui.Label(page,"Restore widgets at sign-in",26,245,352,28,16,true);
+                Ui.Label(page,"Manage WinWid in Windows Startup apps.",26,272,360,24,14).ForeColor=Ui.Muted;
+                Ui.Button(page,"Startup apps",399,254,162,40,delegate {
+                    try { using(var app=System.Diagnostics.Process.Start("ms-settings:startupapps")) {} }
+                    catch(Exception error) { Ui.Alert(error); }
+                });
+                Ui.Label(page,"Privacy",60,319,430,36,18,true);
                 Ui.Label(page,"WinWid stores your layout and photos in %LOCALAPPDATA%\\WinWid\\Data. "+
                     "It sends no analytics. Windows supplies system readings and media details. "+
-                    "Backups exclude pinned paths, track details and cover art.",26,288,535,90,14).ForeColor=Ui.Muted;
-                Ui.Label(page,"About WinWid",60,400,420,36,18,true);
-                Ui.Label(page,"Version "+Application.ProductVersion+"    ·    Windows x64    ·    MIT license",26,439,536,27,14,true);
-                Ui.Label(page,"By Harsh Tiwari and WinWid contributors. Third-party notices are included in the installation folder.",26,468,528,48,14).ForeColor=Ui.Muted;
+                    "Backups exclude pinned paths, track details and cover art.",26,355,535,90,14).ForeColor=Ui.Muted;
+                Ui.Label(page,"About WinWid",60,467,420,36,18,true);
+                Ui.Label(page,"Version "+Application.ProductVersion+"    ·    Windows x64    ·    MIT license",26,506,536,27,14,true);
+                Ui.Label(page,"By Harsh Tiwari and WinWid contributors. Third-party notices are included in the installation folder.",26,535,528,48,14).ForeColor=Ui.Muted;
                 page.ShowDialog(this);
             }
         }

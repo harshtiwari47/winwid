@@ -84,8 +84,7 @@ namespace WinWid
                     } else g.DrawEllipse(pen,x0,y0,d,d);
                 }
                 string line=done?lines[i-1].Substring(2):lines[i-1];
-                var style=w.Style==0?FontStyle.Regular:(FontStyle)(w.Style-1);
-                using(var font=new Font(Ui.Typeface,Math.Max(2,Math.Min(r.Height*.68f,Math.Min(r.Height*.53f,r.Width*.072f)*(w.Scale==0?1:w.Scale*.01f))),done?style|FontStyle.Strikeout:style,GraphicsUnit.Pixel))
+                using(var font=w.Type(Math.Max(2,Math.Min(r.Height*.68f,Math.Min(r.Height*.53f,r.Width*.072f)*(w.Scale==0?1:w.Scale*.01f))),false,done))
                 using(var fmt=new StringFormat {LineAlignment=StringAlignment.Center,Trimming=StringTrimming.EllipsisCharacter,FormatFlags=StringFormatFlags.NoWrap})
                 using(var brush=new SolidBrush(Color.FromArgb(done?150:255,ink)))
                     g.DrawString(line,font,brush,new RectangleF(x0+d*1.55f,r.Y,r.Width-d*2.6f,r.Height),fmt);
@@ -107,7 +106,7 @@ namespace WinWid
                     string label=w.Kind=="pet"?"Log meal":w.Kind=="room"?(i==1?(w.Theme==0?"°F / °C":"°C / °F"):i==0?"−":"+"):actions[i];
                     bool light=i==1 || w.Kind=="pet";
                     Box(g,light?Color.White:Color.FromArgb(49,Color.White),r.X,r.Y,r.Width,r.Height,r.Height/2f);
-                    using(var font=Ui.Font(Math.Max(3,(int)Math.Min(r.Height*.434f,r.Width/(label.Length*.64f+1))),true))
+                    using(var font=w.Type(Math.Max(3,(int)Math.Min(r.Height*.434f,r.Width/(label.Length*.64f+1))),true))
                     using(var fmt=new StringFormat {Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center,FormatFlags=StringFormatFlags.NoWrap})
                         g.DrawString(label,font,light?Brushes.Black:Brushes.White,r,fmt);
                     continue;
@@ -130,7 +129,7 @@ namespace WinWid
                             if(i!=1) g.DrawLine(pen,x+d,y-a,x+d,y+a);
                         }
                     } else if(i==1 || w.TimerFace) {
-                        using(var font=Ui.Font(Math.Max(5,(int)Math.Min(r.Height*.44f,r.Width*.23f)),true))
+                        using(var font=w.Type(Math.Max(5,(int)Math.Min(r.Height*.44f,r.Width*.23f)),true))
                         using(var fmt=new StringFormat {Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center})
                             g.DrawString(actions[i],font,brush,r,fmt);
                     } else {

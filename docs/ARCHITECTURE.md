@@ -1,4 +1,4 @@
-# Architecture · 0.22
+# Architecture · 0.23
 
 ## Rust engine
 
@@ -16,7 +16,9 @@ The x64 Rust cdylib in [engine](../engine/src/lib.rs) exposes C ABI functions to
 
 ## Windows host
 
-[Program.cs](../src/Program.cs) owns a tray-driven STA loop and a single-instance activation event. [Manager](../src/Manager.cs) and [Studio](../src/Studio.cs) present the gallery, settings and draft editor. [Widgets.cs](../src/Widgets.cs) manages instance records, local file selection and atomic layout replacement. The version 3 workspace holds up to 20 desktop instances, 160 saved templates and 128 personal categories. The gallery copies designs to the desktop with fresh IDs. The native parser reads versions 1 and 2 with default appearance fields and an empty library. Old workspaces without category icons default to the folder glyph. Appearance settings use bounded dimensions, RGB colors, fill effects and opacity. Custom text widgets select one of nine local font families by numeric index. The optional Glass ink effect renders the first line as a vector outline with a gradient fill. The UI uses Segoe UI Variable Text with a Segoe UI fallback.
+[Program.cs](../src/Program.cs) owns a tray-driven STA loop and a single-instance activation event. [Manager](../src/Manager.cs) and [Studio](../src/Studio.cs) present the gallery, settings and draft editor. [Widgets.cs](../src/Widgets.cs) manages instance records, local file selection and atomic layout replacement. The version 3 workspace holds up to 20 desktop instances, 160 saved templates and 128 personal categories. The gallery copies designs to the desktop with fresh IDs. The native parser reads versions 1 and 2 with default appearance fields and an empty library. Old workspaces without category icons default to the folder glyph. Appearance settings use bounded dimensions, RGB colors, fill effects and opacity. Text-based widgets select one of nine local font families by numeric index. The optional Glass ink effect renders the first line as a vector outline with a gradient fill. The UI uses Segoe UI with a semibold body face when available.
+
+The per-user installer owns a Startup folder shortcut with the `--startup` argument. The background launch runs the same host, workspace loader and Explorer discovery loop as a manual launch. It skips opening the manager and does not signal an already-running instance. The MSI manages the program and shortcuts only. Saved workspaces remain outside its component list.
 
 [Desktop.cs](../src/Desktop.cs) matches the process of Explorer's shell window. The raised layout places the widget child below SHELLDLL_DefView and above WorkerW under Progman. The older split layout uses a layered child of the wallpaper WorkerW. A bounded undocumented 0x052C request is attempted only when necessary. The app checks sibling order, performs periodic rediscovery and never moves or destroys Explorer windows.
 

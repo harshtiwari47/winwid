@@ -18,7 +18,7 @@ namespace WinWid
     {
         const int Gap=24, Footer=68, MarginX=16;
         const int CacheBytes=24*1024*1024;
-        readonly Font title=Ui.Font(16,true), detail=Ui.Font(13), heading=Ui.Font(19,true);
+        readonly Font title=Ui.Font(16,true), detail=Ui.Font(14), heading=Ui.Font(19,true);
         sealed class Section { internal int Top,Count; internal string Name; }
         readonly List<Section> sections=new List<Section>();
         readonly List<int> rowStarts=new List<int>();
@@ -340,8 +340,9 @@ namespace WinWid
             int room=width-2*MarginX-46-(c.Count==3?41:0);
             string kind=w.Kind=="cpu"?"CPU":w.Kind=="memory"?"RAM":w.Kind=="day"?"Day":w.Category;
             if(w.Kind=="pomodoro") kind="Focus";
+            if(w.Kind=="folder") kind="Files";
             string caption=desktop?w.Width+" × "+w.Height:
-                w.Kind=="gif"?(w.Animated?"Animated GIF  ·  Loop":"Choose a local file"):w.Kind=="text" && w.Opacity==0?"Transparent  ·  "+Widget.Fonts[w.Family]:w.Kind=="quote"?"Editable message":kind+"  ·  "+w.DesignLabel;
+                w.Kind=="gif"?(w.Animated?"Animated GIF  ·  Loop":"Choose a local file"):w.Kind=="text" && w.Opacity==0?"Transparent  ·  "+Widget.Fonts[w.Family]:w.Kind=="quote"?"Editable message":kind+" · "+w.DesignLabel;
             using(var text=new StringFormat(StringFormat.GenericTypographic) {
                 FormatFlags=StringFormatFlags.NoWrap, LineAlignment=StringAlignment.Center,
                 Trimming=StringTrimming.EllipsisCharacter })

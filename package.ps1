@@ -16,7 +16,7 @@ try {
         $app = 'bin\release\WinWid.exe'
         Copy-Item -LiteralPath 'examples\Daylight.html','bin\THIRD-PARTY.txt','LICENSE' -Destination 'bin\release'
     }
-    if ((Get-Item -LiteralPath $app).VersionInfo.FileVersion -ne '0.22.0.0') { throw 'Unexpected app version.' }
+    if ((Get-Item -LiteralPath $app).VersionInfo.FileVersion -ne '0.23.0.0') { throw 'Unexpected app version.' }
     if (!(Test-Path -LiteralPath $archive)) {
         Invoke-WebRequest 'https://api.nuget.org/v3-flatcontainer/wix/3.14.1/wix.3.14.1.nupkg' -OutFile $archive -UseBasicParsing
     }

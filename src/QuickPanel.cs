@@ -92,13 +92,18 @@ namespace WinWid
             if(index==4) return new Rectangle(pad,pad+rows*(h+gap),full,bar);
             return new Rectangle(pad+(column?0:index%2*(half+gap)),pad+(index/(column?1:2))*(h+gap),half,h);
         }
-        static void Type(Graphics g,string text,RectangleF r,float px,Color color,bool bold)
+        static void Type(Graphics g,Widget w,string text,RectangleF r,float px,Color color,bool bold,bool right=false)
         {
             using(var format=new StringFormat(StringFormat.GenericTypographic) {LineAlignment=StringAlignment.Center,
                 Trimming=StringTrimming.EllipsisCharacter,FormatFlags=StringFormatFlags.NoWrap})
             using(var brush=new SolidBrush(color))
-            using(var font=new Font(Ui.Typeface,Math.Max(5,px),bold?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel))
-                g.DrawString(text,font,brush,r,format);
+            using(var font=w.Type(Math.Max(5,px),bold)) {
+                if(right) format.Alignment=StringAlignment.Far;
+                float width=g.MeasureString(text,font,PointF.Empty,format).Width;
+                if(width<=r.Width) g.DrawString(text,font,brush,r,format);
+                else using(var fit=w.Type(Math.Max(5,px*r.Width/width*.97f),bold))
+                    g.DrawString(text,fit,brush,r,format);
+            }
         }
         static void Icon(Graphics g,int id,float x,float y,float d,Color fill,Color ink)
         {
@@ -139,7 +144,7 @@ namespace WinWid
             if(!solo) Poll();
             bool light=w.Background.HasValue && Faces.Rgb(w.Background.Value).GetBrightness()>.65f;
             Color ink=w.Foreground.HasValue?Faces.Rgb(w.Foreground.Value):light?Ui.Ink:Color.White;
-            Color muted=Color.FromArgb(185,ink);
+            Color muted=Color.FromArgb(225,ink);
             float scale=w.Scale==0?1:w.Scale/100f;
             for(int i=0;!solo && i<4;i++) {
                 Rectangle r=Bounds(w,size,i);
@@ -155,40 +160,70 @@ namespace WinWid
                 x+=d+inset*.76f;
                 float span=r.Right-x-inset*.55f;
                 bool compact=h<38 || r.Width<115;
-                float font=Math.Min(18*scale,Math.Min(h*.44f,span/(i==2?7.2f:5.1f)));
+                float unit=Math.Max(1,Math.Min(h/69f,r.Width/175f));
+                float font=Math.Min(18*scale*unit,Math.Min(h*.44f,span/(i==2?6.6f:5.1f)));
                 var name=i==2 && compact?"DND":names[i];
                 if(compact && i==2) font=Math.Min(h*.44f,span/5.1f);
-                Type(g,name,new RectangleF(x,r.Top,span,compact?h:h*.62f),font,ink,true);
+                Type(g,w,name,new RectangleF(x,r.Top,span,compact?h:h*.62f),font,ink,true);
                 if(!compact) {
                     string detail=i==3?"Windows":i==2?"Notifications":changing==i?"Updating…":state[i]==1?"On":state[i]==2?"Off":"Manage";
-                    Type(g,detail,new RectangleF(x,r.Top+h*.49f,span,h*.39f),Math.Min(14*scale,Math.Min(h*.255f,span/6.6f)),muted,false);
+                    Type(g,w,detail,new RectangleF(x,r.Top+h*.49f,span,h*.39f),Math.Min(15*scale*unit,Math.Min(h*.26f,span/5.4f)),muted,i<2);
                 }
             }
             var b=Bounds(w,size,solo?0:4);
+            Battery(g,w,b,solo,ink,light,scale);
+        }
+
+        static void Battery(Graphics g,Widget w,Rectangle b,bool solo,Color ink,bool light,float scale)
+        {
             var power=SystemInformation.PowerStatus;
-            bool known=(power.BatteryChargeStatus&BatteryChargeStatus.NoSystemBattery)==0 &&
-                power.BatteryLifePercent>=0 && power.BatteryLifePercent<=1;
-            bool charging=known && (power.BatteryChargeStatus&BatteryChargeStatus.Charging)!=0;
-            float level=known?power.BatteryLifePercent:0;
-            int pct=(int)Math.Round(level*100);
-            var color=Faces.Hex(pct<20 && !charging?"FF785C":light?"0B9966":"54EDAD");
-            string value=known?pct+"%":"AC power";
-            float fh=Math.Min(b.Height,b.Width*.24f);
-            if(solo) {
-                float margin=b.Width*.05f;
-                Type(g,value,new RectangleF(b.Left+margin,b.Y,b.Width*.44f,b.Height*.65f),Math.Min(fh*.48f,b.Width*.11f)*Math.Min(1.1f,scale),ink,true);
-                Type(g,!known?"No battery":charging?"Charging":power.PowerLineStatus==PowerLineStatus.Online?"Plugged in":"On battery",
-                    new RectangleF(b.Left+b.Width*.54f,b.Y,b.Width*.43f,b.Height*.65f),Math.Min(fh*.23f,b.Width*.065f),muted,false);
-                b=new Rectangle((int)(b.X+margin),(int)(b.Y+b.Height*.65f),(int)(b.Width-2*margin),(int)(fh*.20f));
-            } else {
-                float px=Math.Min(16*scale,Math.Min(fh*.66f,b.Width*.05f));
-                var status=charging?"Charging":known?"Battery":"Power";
-                Type(g,status,new RectangleF(b.X+3,b.Y,b.Width*.27f,b.Height),px,ink,true);
-                Type(g,value,new RectangleF(b.Right-b.Width*.2f,b.Y,b.Width*.2f,b.Height),known?px:px*.79f,ink,true);
-                b=new Rectangle((int)(b.X+b.Width*.28f),b.Y+b.Height*3/8,(int)(b.Width*.48f),Math.Max(4,b.Height/4));
+            var flags=power.BatteryChargeStatus;
+            bool known=(flags&BatteryChargeStatus.NoSystemBattery)==0 && power.BatteryLifePercent>=0 && power.BatteryLifePercent<=1;
+            int pct=known?(int)Math.Round(power.BatteryLifePercent*100):0;
+            bool charging=known && pct<100 && (flags&BatteryChargeStatus.Charging)!=0;
+            bool plugged=power.PowerLineStatus==PowerLineStatus.Online;
+            string status=!known?"Power settings":charging?"Charging":pct==100?"Full":plugged?"Plugged in":"On battery";
+            Color accent=Faces.Hex(!known?"91ACDB":pct<20 && !plugged && !charging?"FF896A":light?"008765":"53EBB6");
+            float h=Math.Min(b.Height,b.Width*.30f);
+            float d=Math.Min(h*(solo?.52f:.70f),b.Width*.14f);
+            float x=b.X+b.Width*(solo?.045f:.023f), y=b.Y+b.Height/2f-(solo?h*.15f:0);
+            if(!solo) Faces.Box(g,Color.FromArgb(light?170:18,Color.White),b.X,b.Y,b.Width,b.Height,Math.Min(h*.40f,b.Width*.07f));
+            var saved=g.Save();
+            g.TranslateTransform(x+d/2,y);
+            g.ScaleTransform(d/36,d/36);
+            using(var halo=new SolidBrush(Color.FromArgb(light?32:42,accent)))
+            using(var fill=new SolidBrush(accent))
+            using(var pen=new Pen(accent,2){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round}) {
+                g.FillEllipse(halo,-18,-18,36,36);
+                if(charging) g.FillPolygon(fill,new[]{new Point(3,-12),new Point(-8,2),new Point(-1,2),
+                    new Point(-3,12),new Point(8,-3),new Point(1,-3)});
+                else {
+                    using(var battery=ClockFace.Rounded(new Rectangle(-10,-5,18,10),2)) g.DrawPath(pen,battery);
+                    g.DrawLine(pen,11,-1,11,1);
+                    if(pct>0) Faces.Box(g,accent,-7,-2,Math.Max(1,pct*.12f),4,1);
+                }
             }
-            Faces.Box(g,Color.FromArgb(55,ink),b.X,b.Y,b.Width,b.Height,b.Height/2f);
-            if(level>0) Faces.Box(g,color,b.X,b.Y,Math.Max(1,b.Width*level),b.Height,b.Height/2f);
+            g.Restore(saved);
+            float left=x+d+b.Width*.025f,right=b.Right-b.Width*.044f;
+            float text=Math.Min(h*(solo?.24f:.43f),b.Width*(solo?.077f:.046f))*Math.Min(1.14f,scale);
+            float slot=solo?b.Width*.39f:b.Width*.26f;
+            Type(g,w,status,new RectangleF(left,y-d/2,known?slot:right-left,d),text,ink,true);
+            if(!known) return;
+            float valueWidth=b.Width*(solo?.32f:.17f);
+            Type(g,w,pct+"%",new RectangleF(right-valueWidth,y-h*.32f,valueWidth,h*.64f),
+                text*(solo?1.54f:1.03f),ink,true,true);
+            float start=solo?x:left+slot+b.Width*.015f;
+            float width=solo?right-x:right-valueWidth-start;
+            float bar=solo?h*.15f:Math.Min(h*.26f,width*.11f);
+            float top=(solo?y+h*.44f:y)-bar/2;
+            int segments=solo?24:12;
+            float step=width/segments,gap=Math.Min(3,step*.24f);
+            for(int i=0;i<segments;i++) {
+                float part=Math.Min(1,Math.Max(0,pct*segments/100f-i));
+                float at=start+i*step;
+                Faces.Box(g,Color.FromArgb(45,ink),at,top,step-gap,bar,2);
+                if(part>0) Faces.Box(g,Color.FromArgb(200+55*i/segments,accent),at,top,(step-gap)*part,bar,2);
+            }
         }
     }
 }

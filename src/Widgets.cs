@@ -28,6 +28,12 @@ namespace WinWid
         [DataMember] public int? Opacity, Gradient;
         internal bool Interactive { get { return Kind=="controls" || Kind=="charge" || Kind=="room" || Kind=="pet" || TimerFace || Kind=="note" || Kind=="media" || Kind=="counter" || Kind=="water"; } }
         internal static readonly string[] Fonts = { Ui.Typeface, "Georgia", "Consolas", "Arial", "Trebuchet MS", "Cambria", "Verdana", "Times New Roman", "Segoe Script" };
+        internal Font Type(float pixels,bool strong=false,bool crossed=false)
+        {
+            var style=Style==0?(strong?FontStyle.Bold:FontStyle.Regular):(FontStyle)(Style-1);
+            string face=Family==0 && Style==0 && !strong?Ui.Body:Fonts[Family];
+            return new Font(face,pixels,crossed?style|FontStyle.Strikeout:style,GraphicsUnit.Pixel);
+        }
         internal static readonly string[] Styles = { "Original", "Regular", "Bold", "Italic", "Bold italic" };
         internal static readonly string[] Packs = { "All widgets", "Default", "Minimalistic", "System", "Midnight", "Sorbet", "Neon",
             "Neumorphism", "Glassmorphism", "Skeuomorphism", "Liquid glass" };
