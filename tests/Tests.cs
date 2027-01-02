@@ -33,6 +33,10 @@ namespace WinWid
                 using(var pins=new DesktopPins(desktop,dir)) {
                     Check(pins.Sync(new[]{first,second}) && hidden(folder) && hidden(file) && !hidden(nested),
                         "only direct desktop pins hidden");
+                    var concurrent=new DesktopPins(desktop,dir);
+                    var a=System.Threading.Tasks.Task.Run(()=>pins.Sync(new[]{first,second}));
+                    var b=System.Threading.Tasks.Task.Run(()=>concurrent.Sync(new[]{first,second}));
+                    Check(a.Result && b.Result && hidden(file),"simultaneous journal readers preserve ownership");
                     pins.Transfer(file,delegate {Check(!hidden(file),"drag source visible for copying");},()=>new[]{first,second});
                     Check(hidden(file),"cancelled drag restores hidden state");
                     Check(pins.Sync(new[]{second}) && hidden(folder) && !hidden(file) && hidden(existing),
@@ -64,9 +68,15 @@ namespace WinWid
             try {
                 Check(Directory.GetAccessControl(dir).AreAccessRulesProtected,"private data directory");
                 LocalFiles.Write(path,s=>s.WriteByte(7));
+                LocalFiles.Write(path,s=>s.WriteByte(7));
                 Check(File.GetAccessControl(path).GetAccessRules(true,true,typeof(System.Security.Principal.SecurityIdentifier)).Count==3,
                     "workspace inherits private permissions");
                 try {LocalFiles.Write(path,s=>{s.WriteByte(9);throw new IOException("interrupted");});} catch(IOException) {}
+                bool blocked=false;
+                using(var reading=LocalFiles.Read(path)) {
+                    try {LocalFiles.Write(path,s=>s.WriteByte(10));} catch(IOException) {blocked=true;}
+                }
+                Check(blocked,"locked destination prevents replacement");
                 Check(File.ReadAllBytes(path).Single()==7 && Directory.GetFiles(dir).Length==1,"failed atomic write preserves data and cleans temp");
                 bool rejected=false;
                 try {WidgetStore.ReadBytes(path,0);} catch(InvalidDataException) {rejected=true;}
@@ -76,6 +86,12 @@ namespace WinWid
                     try {Engine.Verify(bad);} catch(InvalidDataException) {rejected=true;}
                 }
                 Check(rejected,"reject mismatched engine digest");
+                var updates=new Updates(dir,false);
+                updates.Automatic=false;
+                Check(!new Updates(dir,false).Automatic,"remember opt-out across launches");
+                updates.Automatic=true;
+                Check(new Updates(dir,false).Automatic,"restore automatic checks");
+                File.Delete(Path.Combine(dir,"updates.txt"));
                 string link=Environment.GetEnvironmentVariable("WINWID_TEST_JUNCTION");
                 if(!string.IsNullOrEmpty(link)) {
                     rejected=false;
@@ -99,7 +115,29 @@ namespace WinWid
                 try {Release(tag,tag=="v1.2.3");} catch(InvalidDataException) {rejected=true;}
                 Check(rejected,"reject untrusted or preview tag "+tag);
             }
+            CheckLayout();
             LocalSecurity();
+            RunTests();
+        }
+
+        static void CheckLayout()
+        {
+            var rows=new Widget("note","Tasks","one\n \r\ntwo",1);
+            Check(rows.Lines.SequenceEqual(new[]{"one","two"}) && ReferenceEquals(rows.Lines,rows.Lines),"reuse note rows");
+            var previous=rows.Copy();
+            rows.Content="three\none\ntwo";
+            Check(rows.Lines.First()=="three" && previous.Lines.Length==2,"invalidate note rows after edit");
+            var area=System.Windows.Forms.Screen.PrimaryScreen.WorkingArea;
+            var size=new Size(360,180);
+            var initial=Widget.OpenSpot(new Widget[0],size);
+            Check(initial==Placement.Fit(new Rectangle(area.Right-size.Width-44,area.Top+44,size.Width,size.Height),area),"first placement");
+            var occupied=new Widget("clock","First"){Bounds=initial};
+            var nextSpot=Widget.OpenSpot(new[]{occupied},size);
+            Check(!Rectangle.Inflate(initial,12,12).IntersectsWith(nextSpot),"placement respects existing padding");
+        }
+
+        static void RunTests()
+        {
             DesktopVisibility();
             var start = new Rectangle(-1040, 120, 360, 180);
             Check(Placement.Drag(start, Grip.Move, 100, -30) == new Rectangle(-940, 90, 360, 180), "move");
@@ -332,6 +370,13 @@ namespace WinWid
                         for(int x=0;x<later.Width;x+=3) if(firstFrame.GetPixel(x,y)!=later.GetPixel(x,y)) different++;
                     Check(different>30,"GIF advances visible pixels");
                 }
+                var original=loop.AnimationClip;
+                var duplicate=loop.Copy();
+                duplicate.AnimationClip.Frame(1);
+                duplicate.ReleaseAnimation();
+                Check(duplicate.Clip==null && original.Shown==12,"animation copy owns separate frames");
+                loop.ReleaseAnimation();
+                Check(original.Shown==-1 && loop.Clip==null,"release animation buffers");
                 var dial=new Widget("room","Room dial"){Count=68};
                 WidgetStore.Export(path+".winwid",dial);
                 dial=WidgetStore.Import(path+".winwid");

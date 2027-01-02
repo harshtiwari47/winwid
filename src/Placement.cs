@@ -72,7 +72,7 @@ namespace WinWid
         internal Rectangle Read(Rectangle fallback)
         {
             if (!File.Exists(file)) return fallback;
-            string[] fields = System.Text.Encoding.UTF8.GetString(WidgetStore.ReadBytes(file,1024)).Trim().Split(' ');
+            string[] fields = System.Text.Encoding.UTF8.GetString(WidgetStore.ReadBytes(file,1024)).TrimStart('\uFEFF').Trim().Split(' ');
             int x, y, width;
             if (fields.Length != 4 || fields[0] != "v1" ||
                 !int.TryParse(fields[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out x) ||

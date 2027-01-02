@@ -22,8 +22,8 @@ namespace WinWid
         static extern SafeFileHandle CreateFile(string path,uint access,uint share,IntPtr security,uint mode,uint flags,IntPtr template);
         [DllImport("kernel32",SetLastError=true)]
         static extern bool GetFileInformationByHandle(SafeFileHandle file,out Info info);
-        [DllImport("kernel32",CharSet=CharSet.Unicode,SetLastError=true)]
-        static extern bool MoveFileEx(string source,string destination,int flags);
+        [DllImport("kernel32",SetLastError=true)]
+        static extern bool SetFileInformationByHandle(SafeFileHandle file,int kind,byte[] data,int bytes);
         readonly List<SafeFileHandle> parents=new List<SafeFileHandle>();
         internal readonly string Full;
         static IOException Failure(int code) {return new IOException(new Win32Exception(code).Message,unchecked((int)0x80070000)|code);}
@@ -83,28 +83,47 @@ namespace WinWid
                 } catch {handle.Dispose();throw;}
             }
         }
+        static void Rename(SafeFileHandle file,string destination)
+        {
+            // FILE_RENAME_INFO has an aligned, null RootDirectory HANDLE followed
+            // by a byte count and a UTF-16 file name. Keep the source open exclusively.
+            byte[] name=System.Text.Encoding.Unicode.GetBytes(destination);
+            int lengthOffset=IntPtr.Size*2;
+            var data=new byte[lengthOffset+4+name.Length+2];
+            data[0]=1; // ReplaceIfExists
+            BitConverter.GetBytes(name.Length).CopyTo(data,lengthOffset);
+            name.CopyTo(data,lengthOffset+4);
+            for(int n=0;;n++) {
+                if(SetFileInformationByHandle(file,3,data,data.Length)) return;
+                int code=Marshal.GetLastWin32Error();
+                if(n>=3 || code!=32) throw Failure(code);
+                System.Threading.Thread.Sleep(15<<n);
+            }
+        }
         internal static void Write(string path,Action<FileStream> write)
         {
             using(var local=new LocalFiles(path,true)) {
-                var temp=Path.Combine(Path.GetDirectoryName(local.Full),Guid.NewGuid().ToString("N")+".tmp");
-                bool created=false;
-                try {
-                    using(var stream=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)) {
-                        created=true;
+                string temp=Path.Combine(Path.GetDirectoryName(local.Full),Guid.NewGuid().ToString("N")+".tmp");
+                // GENERIC_WRITE | DELETE and CREATE_NEW. Never reopen or unlink a
+                // temporary file by name after handing it to the serializer.
+                using(var file=CreateFile(temp,0x40010000,0,IntPtr.Zero,1,0x80,IntPtr.Zero)) {
+                    if(file.IsInvalid) throw Failure(Marshal.GetLastWin32Error());
+                    FileStream stream=null;
+                    try {
+                        stream=new FileStream(file,FileAccess.Write);
                         write(stream);
                         stream.Flush(true);
-                    }
-                    Info info;
-                    using(var target=local.Leaf(0,true,out info))
-                        if(target!=null && ((info.Attributes&16)!=0 || info.Links!=1))
-                            throw new IOException("Expected an unlinked regular file.");
-                    for(int n=0;;n++) {
-                        if(MoveFileEx(temp,local.Full,9)) {created=false;break;}
-                        int code=Marshal.GetLastWin32Error();
-                        if(n>=3 || code!=32) throw Failure(code);
-                        System.Threading.Thread.Sleep(15<<n);
-                    }
-                } finally {if(created) File.Delete(temp);}
+                        Info info;
+                        using(var target=local.Leaf(0,true,out info))
+                            if(target!=null && ((info.Attributes&16)!=0 || info.Links!=1))
+                                throw new IOException("Expected an unlinked regular file.");
+                        Rename(file,local.Full);
+                    } catch {
+                        if(!file.IsClosed && !SetFileInformationByHandle(file,4,new byte[]{1},1))
+                            System.Diagnostics.Trace.WriteLine("WinWid could not discard a temporary file.");
+                        throw;
+                    } finally {if(stream!=null) stream.Dispose();}
+                }
             }
         }
         internal static void Protect(string directory)
